@@ -1,7 +1,7 @@
 {
     "name": "digital-ration-backend",
     "version": "1.0.0",
-    "description": "Backend for Automated Time Slot Booking System with Real-Time Availability",
+    "description": "Backend for Smart PDS: Automated Time-Slot Booking & Distribution System",
     "main": "server.js",
     "scripts": {
         "start": "node server.js",

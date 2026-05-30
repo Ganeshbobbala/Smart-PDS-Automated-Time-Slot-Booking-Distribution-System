@@ -1,6 +1,6 @@
 const translations = {
   en: {
-    appName: "Automated Time Slot Booking System with Real-Time Availability",
+    appName: "Smart PDS: Automated Time-Slot Booking & Distribution System",
     login: "Login",
     logout: "Logout",
     rationCard: "Ration Card Number",
