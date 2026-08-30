@@ -192,7 +192,7 @@
       <!-- Actions Sidebar (Right) -->
       <div class="admin-sidebar" style="top: 20px;">
         <!-- Quick Actions -->
-        <div class="card actions-card" style="background: #1e293b; color: white; border: none;">
+        <div class="card actions-card animate-fade-in-up animate-delay-2" style="background: #1e293b; color: white; border: none;">
           <h3
             style="color: #818cf8; margin-bottom: 1rem; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 0.5rem;">
             ⚡ Quick Actions</h3>
@@ -210,7 +210,59 @@
           </div>
         </div>
 
-
+        <!-- Live Crowd Monitor Card -->
+        <div class="card animate-fade-in-up animate-delay-3" style="background: #1e293b; color: white; border: none; margin-top: 1.5rem;">
+          <h3 style="color: #818cf8; margin-bottom: 1rem; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 0.5rem; display: flex; align-items: center; gap: 8px;">
+            👥 Live Crowd Monitor
+          </h3>
+          <div style="background: rgba(0,0,0,0.2); padding: 15px; border-radius: 8px; text-align: center;">
+            <div style="font-size: 0.8rem; text-transform: uppercase; color: #818cf8; font-weight: bold; letter-spacing: 1px; margin-bottom: 8px;">AI Crowd Detection Feed</div>
+            
+            <!-- Mock CCTV Feed Container with Live Video -->
+            <div id="cctv-feed-container" style="position: relative; width: 100%; height: 160px; background: #0f172a; border: 2px solid #334155; border-radius: 8px; overflow: hidden; margin-bottom: 15px; box-shadow: inset 0 0 20px rgba(0,0,0,0.8);">
+              <!-- Live Video Stream -->
+              <video id="cctv-video" autoplay playsinline muted style="position: absolute; top:0; left:0; width:100%; height:100%; object-fit: cover; z-index: 2; display: block; transform: scaleX(-1);"></video>
+              
+              <!-- Blinking REC Indicator -->
+              <div style="position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 5px; z-index: 5; font-family: monospace; font-size: 0.65rem; color: #ef4444; font-weight: bold; background: rgba(15,23,42,0.6); padding: 2px 6px; border-radius: 4px; backdrop-filter: blur(2px);">
+                <span style="width: 8px; height: 8px; background: #ef4444; border-radius: 50%; display: inline-block; animation: blinker 1s linear infinite;"></span>
+                <span>REC [LIVE FEED]</span>
+              </div>
+              
+              <!-- Camera Info Overlay -->
+              <div style="position: absolute; top: 10px; right: 10px; font-family: monospace; font-size: 0.65rem; color: #cbd5e1; z-index: 5; text-align: right; line-height: 1.2; background: rgba(15,23,42,0.6); padding: 2px 6px; border-radius: 4px; backdrop-filter: blur(2px);">
+                CAM-01: FPS ENTRANCE<br>
+                2026-08-27
+              </div>
+              
+              <!-- Scan line effect -->
+              <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.15) 50%); background-size: 100% 4px; z-index: 4;"></div>
+              
+              <!-- Dynamic Bounding Boxes Wrapper -->
+              <div id="cctv-boxes-wrapper" style="position: absolute; width: 100%; height: 100%; top: 0; left: 0; z-index: 3;"></div>
+              
+              <!-- Grid background -->
+              <div style="position: absolute; width: 100%; height: 100%; background-image: linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px); background-size: 20px 20px; top: 0; left: 0; z-index: 1;"></div>
+            </div>
+            
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; font-size: 0.85rem; background: rgba(0,0,0,0.25); padding: 8px 12px; border-radius: 6px;">
+              <span style="color: #94a3b8; font-weight: 500;">People Detected:</span>
+              <span id="crowd-count-num" style="font-size: 1.15rem; font-weight: 800; color: white;">12</span>
+            </div>
+            
+            <div id="crowd-alert-badge" class="badge" style="background: #10b981; color: white; padding: 6px 12px; font-size: 0.8rem; border-radius: 20px; font-weight: bold; width: 100%; box-sizing: border-box; display: block; text-align: center;">
+              ✅ NORMAL DENSITY
+            </div>
+            
+            <div id="crowd-alert-text" style="display: none; margin-top: 15px; padding: 10px; background: rgba(239, 68, 68, 0.1); border-left: 4px solid #ef4444; border-radius: 4px; text-align: left; font-size: 0.75rem; color: #f87171;">
+              <strong>⚠️ HEAVY CROWD ALERT!</strong> Density threshold exceeded (15+). Crowd warnings sent to shop coordinator.
+            </div>
+          </div>
+          
+          <button id="btn-toggle-camera" class="btn" style="width: 100%; background: #ef4444; margin-top: 15px;" onclick="toggleCCTVCamera()">
+            🛑 Stop Camera
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -329,6 +381,12 @@
         style="position: absolute; top: 1rem; right: 1rem; background: none; border: none; color: white; font-size: 1.5rem; cursor: pointer;">&times;</button>
     </div>
   </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-core"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-converter"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-webgl"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-cpu"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/face-detection"></script>
 
   <script src="translations.js"></script>
   <script src="charts.js"></script>

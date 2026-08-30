@@ -1,6 +1,6 @@
 const translations = {
   en: {
-    appName: "Smart PDS: Automated Time-Slot Booking & Distribution System",
+    appName: "FlowSlot: A Machine Learning and Deep Learning-Based Smart Slot Booking, Queue Management, and Crowd Monitoring System for the Public Distribution System",
     login: "Login",
     logout: "Logout",
     rationCard: "Ration Card Number",
@@ -144,7 +144,7 @@ const translations = {
 
   },
   hi: {
-    appName: "डिजिटल राशन वितरण",
+    appName: "फ्लोस्लॉट: सार्वजनिक वितरण प्रणाली के लिए मशीन लर्निंग और डीप लर्निंग-आधारित स्मार्ट स्लॉट बुकिंग, कतार प्रबंधन और भीड़ निगरानी प्रणाली",
     login: "लॉगिन",
     logout: "लॉगआउट",
     rationCard: "राशन कार्ड नंबर",
@@ -273,7 +273,7 @@ const translations = {
 
   },
   te: {
-    appName: "డిజిటల్ రేషన్ పంపిణీ",
+    appName: "ఫ్లోస్లాట్: ప్రజా పంపిణీ వ్యవస్థ కోసం మెషిన్ లెర్నింగ్ మరియు డీప్ లెర్నింగ్-ఆధారిత స్మార్ట్ స్లాట్ బుకింగ్, క్యూ మేనేజ్‌మెంట్ మరియు క్రౌడ్ మానిటరింగ్ సిస్టమ్",
     login: "లాగిన్",
     logout: "లాగ్అవుట్",
     rationCard: "రేషన్ కార్డ్ నంబర్",
@@ -414,7 +414,7 @@ const translations = {
 
   },
   kn: {
-    appName: "ಡಿಜಿಟಲ್ ಪಡಿತರ ವಿತರಣೆ",
+    appName: "ಫ್ಲೋಸ್ಲಾಟ್: ಸಾರ್ವಜನಿಕ ವಿತರಣಾ ವ್ಯವಸ್ಥೆಗಾಗಿ ಮಷಿನ್ ಲರ್ನಿಂಗ್ ಮತ್ತು ಡೀಪ್ ಲರ್ನಿಂಗ್-ಆಧಾರಿತ ಸ್ಮಾರ್ಟ್ ಸ್ಲಾಟ್ ಬುಕಿಂಗ್, ಕ್ಯೂ ನಿರ್ವಹಣೆ ಮತ್ತು ಜನಸಂದಣಿ ಮೇಲ್ವಿಚಾರಣಾ ವ್ಯವಸ್ಥೆ",
     login: "ಲಾಗಿನ್",
     logout: "ಲಾಗ್ ಔಟ್",
     rationCard: "ಪಡಿತರ ಚೀಟಿ ಸಂಖ್ಯೆ",

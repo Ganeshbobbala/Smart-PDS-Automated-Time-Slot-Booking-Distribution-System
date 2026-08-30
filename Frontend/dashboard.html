@@ -39,26 +39,26 @@
 
   <div class="container">
 
-    <div class="card glass-card" style="text-align:center; padding: 2rem;">
+    <div class="card glass-card animate-fade-in-up" style="text-align:center; padding: 2rem;">
       <h2 style="font-size: 2rem; font-weight: 800; color: #1e293b; margin: 0;">
         <span data-i18n="welcome">Namaste</span>, <span id="display-name"></span> 🙏
       </h2>
     </div>
 
-    <div class="card" style="margin-bottom: 2rem;">
+    <div class="card animate-fade-in-up animate-delay-1" style="margin-bottom: 2rem;">
       <h3 data-i18n="familyDetails">Family Details</h3>
       <ul class="family-list" id="family-list"
         style="display: flex; flex-direction: column; gap: 0.5rem; list-style: none; padding: 0;"></ul>
     </div>
 
-    <div class="card" style="margin-bottom: 2rem;">
+    <div class="card animate-fade-in-up animate-delay-2" style="margin-bottom: 2rem;">
       <h3 data-i18n="remainingQuota" style="margin-bottom: 1.5rem;">Remaining Ration</h3>
       <div class="stats-cards" id="quota-grid"
         style="display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 1rem;">
       </div>
     </div>
 
-    <div class="card">
+    <div class="card animate-fade-in-up animate-delay-3">
       <h3 data-i18n="bookingHistory">Booking History</h3>
       <table>
         <thead>
@@ -75,17 +75,17 @@
       </table>
     </div>
 
-    <div class="btn-group" style="margin-top: 2rem;">
+    <div class="btn-group animate-fade-in-up animate-delay-4" style="margin-top: 2rem;">
       <a href="booking.html" class="btn" data-i18n="bookSlot">Book Slot</a>
       <a href="wallet.html" class="btn" style="background: linear-gradient(135deg, #4f46e5, #7c3aed);">🪪 Digital
         Wallet</a>
       <a href="rebook.html" class="btn btn-secondary" data-i18n="rebookMissed" style="background: var(--accent);">Missed
         Slot? Re-book</a>
-      <button onclick="showCustomerReportModal()" class="btn" style="background: #3b82f6;">📊 Monthly Report</button>
+      <button onclick="showCustomerReportModal()" class="btn" style="background: #3b82f6;">📊 Reports</button>
     </div>
     <!-- Map section removed -->
 
-    <div class="card glass-card" style="margin-top: 40px;">
+    <div class="card glass-card animate-fade-in-up animate-delay-5" style="margin-top: 40px;">
       <h3 data-i18n="feedback">Share Your Feedback</h3>
       <div id="feedback-form">
         <div class="form-group">
@@ -104,6 +104,7 @@
     </div>
   </div>
 
+  <script src="qrcode.min.js"></script>
   <script src="translations.js"></script>
   <script src="main.js"></script>
 

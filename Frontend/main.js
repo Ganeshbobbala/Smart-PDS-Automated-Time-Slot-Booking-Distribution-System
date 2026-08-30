@@ -47,6 +47,51 @@ if (!localStorage.getItem('stock')) {
   localStorage.setItem('stock', JSON.stringify({ rice: 500, wheat: 300, sugar: 100, oil: 100, dal: 100, salt: 100, soap: 100 }));
 }
 
+// Auto-seed default Admin account if missing, supporting multiple admin accounts
+let adminAccounts = [];
+try {
+  adminAccounts = JSON.parse(localStorage.getItem('adminAccounts') || '[]');
+  if (!Array.isArray(adminAccounts)) {
+    adminAccounts = [];
+  }
+} catch (e) {
+  adminAccounts = [];
+}
+
+// Migrate legacy single adminAccount if present
+const legacyAdmin = localStorage.getItem('adminAccount');
+if (legacyAdmin) {
+  try {
+    const parsedLegacy = JSON.parse(legacyAdmin);
+    if (parsedLegacy && parsedLegacy.email) {
+      const lowerLegacyEmail = parsedLegacy.email.trim().toLowerCase();
+      if (!adminAccounts.some(u => u.email.trim().toLowerCase() === lowerLegacyEmail)) {
+        adminAccounts.push({
+          email: lowerLegacyEmail,
+          password: parsedLegacy.password
+        });
+      }
+    }
+  } catch (e) {
+    console.error("Failed to migrate legacy adminAccount:", e);
+  }
+}
+
+// Seed default admin if missing
+const defaultAdminEmail = 'admin@gmail.com';
+if (!adminAccounts.some(u => u.email.trim().toLowerCase() === defaultAdminEmail)) {
+  adminAccounts.push({ email: defaultAdminEmail, password: 'admin123' });
+}
+
+localStorage.setItem('adminAccounts', JSON.stringify(adminAccounts));
+
+// Auto-seed default Government account if missing
+let govUsers = JSON.parse(localStorage.getItem('govUsers') || '[]');
+if (!govUsers.find(u => u.email === 'admin@gov.in')) {
+  govUsers.push({ name: 'Civil Supplies Department', email: 'admin@gov.in', password: 'gov123' });
+  localStorage.setItem('govUsers', JSON.stringify(govUsers));
+}
+
 // Register Service Worker for Offline Mode
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(() => console.log("SW Registered"));
@@ -60,7 +105,10 @@ let socket;
 
 // Standardized Page Detection (Global)
 const pathname = window.location.pathname.toLowerCase();
-const currentPage = pathname.split('/').pop().split('?')[0].split('#')[0] || 'index.html';
+let currentPage = pathname.split('/').pop().split('?')[0].split('#')[0] || 'index.html';
+if (currentPage && !currentPage.includes('.')) {
+  currentPage = currentPage + '.html';
+}
 console.log("Global Page Detected:", currentPage);
 
 // --- NATIVE PHONE NOTIFICATIONS ---
@@ -146,6 +194,15 @@ function initSocket() {
       addNotification(notif.title, notif.message, notif.type);
     });
 
+    socket.on('sms-sent', (sms) => {
+      if (typeof window.addNotification === 'function') {
+        window.addNotification("SMS Sent Successfully 📱", `Mock SMS sent to ${sms.phone.slice(-4)}XXXX`, 'success');
+      }
+      if (typeof window.showSmsToast === 'function') {
+        window.showSmsToast(sms.phone, sms.message);
+      }
+    });
+
     socket.on('token-updated', (token) => {
       window.updateQueueUI(token);
     });
@@ -166,6 +223,82 @@ window.callPriorityToken = function () {
   } else {
     alert("No priority bookings pending.");
   }
+};
+
+window.showSmsToast = function (phone, message) {
+  let container = document.getElementById('sms-toast-container');
+  if (!container) {
+    container = document.createElement('div');
+    container.id = 'sms-toast-container';
+    container.style.position = 'fixed';
+    container.style.bottom = '20px';
+    container.style.right = '20px';
+    container.style.zIndex = '999999';
+    container.style.display = 'flex';
+    container.style.flexDirection = 'column';
+    container.style.gap = '10px';
+    container.style.maxWidth = '360px';
+    document.body.appendChild(container);
+  }
+
+  const toast = document.createElement('div');
+  toast.style.background = '#1e293b';
+  toast.style.color = '#ffffff';
+  toast.style.padding = '16px';
+  toast.style.borderRadius = '10px';
+  toast.style.boxShadow = '0 10px 15px -3px rgba(0, 0, 0, 0.3), 0 4px 6px -2px rgba(0, 0, 0, 0.2)';
+  toast.style.borderLeft = '5px solid #3b82f6';
+  toast.style.fontFamily = 'system-ui, -apple-system, sans-serif';
+  toast.style.opacity = '0';
+  toast.style.transform = 'translateX(50px)';
+  toast.style.transition = 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)';
+
+  toast.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:6px;">
+      <strong style="color:#60a5fa; font-size:0.95rem; display:flex; align-items:center; gap:6px;">📱 SMS Sent Successfully</strong>
+      <span style="font-size:0.75rem; color:#94a3b8;">${phone.slice(-4)}XXXX</span>
+    </div>
+    <div style="font-size:0.8rem; line-height:1.4; color:#cbd5e1; white-space: pre-wrap; font-family:monospace; background:rgba(0,0,0,0.2); padding:8px; border-radius:6px; border: 1px solid rgba(255,255,255,0.05);">${message}</div>
+  `;
+
+  container.appendChild(toast);
+
+  // Trigger animation
+  setTimeout(() => {
+    toast.style.opacity = '1';
+    toast.style.transform = 'translateX(0)';
+  }, 10);
+
+  // Auto remove
+  setTimeout(() => {
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateY(-20px)';
+    setTimeout(() => {
+      toast.remove();
+      if (container.children.length === 0) {
+        container.remove();
+      }
+    }, 300);
+  }, 6000);
+};
+
+window.sendReminder = function (id) {
+  fetch(`${BACKEND_URL}/api/send-reminder`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id })
+  })
+  .then(res => {
+    if (res.ok) {
+      console.log('Reminder API call successful.');
+    } else {
+      alert('Failed to send reminder. Please check backend connection.');
+    }
+  })
+  .catch(err => {
+    console.error('Error sending reminder:', err);
+    alert('Network error when sending reminder.');
+  });
 };
 
 window.updateQueueUI = function (nowServing) {
@@ -432,12 +565,14 @@ window.setBiometricMode = function (mode) {
   const subtitle = document.getElementById('biometric-subtitle');
   const btnFace = document.getElementById('mode-face');
   const btnFinger = document.getElementById('mode-finger');
+  const mockFace = document.getElementById('mock-face-visual');
 
   const lang = localStorage.getItem('language') || 'en';
   const t = translations[lang] || translations.en;
 
   if (mode === 'face') {
     if (video) video.style.display = 'block';
+    if (mockFace) mockFace.style.display = 'flex';
     if (finger) finger.style.display = 'none';
     if (subtitle) subtitle.innerText = t.alignFace || "Align face within the circle";
     if (btnFace) {
@@ -450,6 +585,7 @@ window.setBiometricMode = function (mode) {
     }
   } else {
     if (video) video.style.display = 'none';
+    if (mockFace) mockFace.style.display = 'none';
     if (finger) finger.style.display = 'block';
     if (subtitle) subtitle.innerText = "Place your finger on the biometric sensor";
     if (btnFinger) {
@@ -466,8 +602,32 @@ window.setBiometricMode = function (mode) {
 };
 
 window.biometricInterval = null;
+window.biometricSuccessCallback = null;
+
+window.bypassBiometrics = function () {
+  console.log("Biometric verification bypassed by user.");
+  if (window.biometricInterval) clearInterval(window.biometricInterval);
+  const overlay = document.getElementById('biometric-overlay');
+  if (overlay) overlay.style.display = 'none';
+  
+  const video = document.getElementById('biometric-video');
+  if (video && video.srcObject) {
+    const stream = video.srcObject;
+    if (stream && typeof stream.getTracks === 'function') {
+      stream.getTracks().forEach(track => track.stop());
+    }
+  }
+
+  const mockFace = document.getElementById('mock-face-visual');
+  if (mockFace) mockFace.style.display = 'none';
+  
+  if (typeof window.biometricSuccessCallback === 'function') {
+    window.biometricSuccessCallback();
+  }
+};
 
 window.startBiometricVerification = function (onSuccess) {
+  window.biometricSuccessCallback = onSuccess;
   const overlay = document.getElementById('biometric-overlay');
   const video = document.getElementById('biometric-video');
   const bar = document.getElementById('biometric-bar');
@@ -479,6 +639,7 @@ window.startBiometricVerification = function (onSuccess) {
 
   // CLEAR PREVIOUS SCAN
   if (window.biometricInterval) clearInterval(window.biometricInterval);
+  window.isVirtualFace = false;
 
   const lang = localStorage.getItem('language') || 'en';
   const t = translations[lang] || translations.en;
@@ -524,10 +685,16 @@ window.startBiometricVerification = function (onSuccess) {
       try {
         if (subtitle) subtitle.innerText = "Initializing AI Vision Detector...";
         const model = faceDetection.SupportedModels.MediaPipeFaceDetector;
-        detector = await faceDetection.createDetector(model, {
-          runtime: 'tfjs',
-          maxFaces: 1
-        });
+        
+        // Timeout helper
+        const timeout = (ms) => new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), ms));
+        
+        // Race detector initialization against 4 second timeout
+        detector = await Promise.race([
+          faceDetection.createDetector(model, { runtime: 'tfjs', maxFaces: 1 }),
+          timeout(4000)
+        ]);
+        
         isAIReady = true;
         console.log("Face Detector Ready!");
       } catch (err) {
@@ -544,24 +711,37 @@ window.startBiometricVerification = function (onSuccess) {
       let canProgress = false;
 
       if (window.biometricMode === 'face') {
-        if (isAIReady && detector && video && video.readyState >= 2) {
-          try {
-            const faces = await detector.estimateFaces(video);
-            if (faces && faces.length > 0) {
-              canProgress = true;
-              faceNotVisibleTicks = 0;
-            } else {
+        if (window.isVirtualFace) {
+          canProgress = true;
+          faceNotVisibleTicks = 0;
+        } else if (isAIReady && detector) {
+          if (video && video.readyState >= 2) {
+            try {
+              const faces = await detector.estimateFaces(video);
+              if (faces && faces.length > 0) {
+                canProgress = true;
+                faceNotVisibleTicks = 0;
+              } else {
+                canProgress = false;
+                faceNotVisibleTicks++;
+              }
+            } catch (e) {
+              console.warn("AI Detection error:", e);
               canProgress = false;
               faceNotVisibleTicks++;
             }
-          } catch (e) {
-            console.warn("AI Detection error:", e);
+          } else {
             canProgress = false;
-            faceNotVisibleTicks++;
           }
         } else {
-          canProgress = false;
-          if (video) faceNotVisibleTicks++;
+          // AI offline proximity fallback
+          if (video && video.readyState >= 2) {
+            canProgress = true;
+            faceNotVisibleTicks = 0;
+          } else {
+            canProgress = false;
+            if (video) faceNotVisibleTicks++;
+          }
         }
       } else if (window.biometricMode === 'finger') {
         canProgress = isFingerPressed;
@@ -619,6 +799,8 @@ window.startBiometricVerification = function (onSuccess) {
           continueBtn.style.display = 'block';
           continueBtn.onclick = () => {
             if (stream) stream.getTracks().forEach(track => track.stop());
+            const mockFace = document.getElementById('mock-face-visual');
+            if (mockFace) mockFace.style.display = 'none';
             overlay.style.display = 'none';
             if (onSuccess) onSuccess();
           };
@@ -627,38 +809,82 @@ window.startBiometricVerification = function (onSuccess) {
     }, 100);
   };
 
-  if (window.biometricMode === 'face') {
-    navigator.mediaDevices.getUserMedia({ video: true })
-      .then(stream => {
-        if (video) {
-          video.srcObject = stream;
-          const playVideo = () => {
-            video.play()
-              .then(() => startScan(stream))
-              .catch(e => {
-                console.error("Video play failed:", e);
-                startScan(stream);
-              });
-          };
+  function setupVirtualFacialScanner() {
+    window.isVirtualFace = true;
+    if (video) video.style.display = 'none';
+    
+    let mockFace = document.getElementById('mock-face-visual');
+    if (!mockFace && video) {
+      mockFace = document.createElement('div');
+      mockFace.id = 'mock-face-visual';
+      mockFace.style.position = 'absolute';
+      mockFace.style.top = '0';
+      mockFace.style.left = '0';
+      mockFace.style.width = '100%';
+      mockFace.style.height = '100%';
+      mockFace.style.display = 'flex';
+      mockFace.style.alignItems = 'center';
+      mockFace.style.justifyContent = 'center';
+      mockFace.style.background = 'radial-gradient(circle, rgba(99, 102, 241, 0.1) 0%, rgba(15, 23, 42, 0.95) 100%)';
+      mockFace.innerHTML = `
+        <div style="text-align: center; color: #818cf8; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative;">
+          <!-- Outer rotating scanning ring -->
+          <div style="position: absolute; width: 160px; height: 160px; border: 2px dashed rgba(129, 140, 248, 0.3); border-radius: 50%; animation: spinRadar 10s infinite linear;"></div>
+          <!-- Face outline vector -->
+          <svg viewBox="0 0 24 24" fill="none" stroke="#818cf8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width: 80px; height: 80px; filter: drop-shadow(0 0 8px rgba(129, 140, 248, 0.5));">
+            <path d="M18 10a6 6 0 0 0-12 0c0 4.97 4 9 9 9h0c4.97 0 9-4.03 9-9Z" />
+            <path d="M12 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z" />
+            <path d="M14.5 13a3.5 3.5 0 0 1-5 0" />
+          </svg>
+          <div style="font-size: 0.65rem; text-transform: uppercase; font-weight: bold; letter-spacing: 2px; color: #a5b4fc; margin-top: 15px; text-shadow: 0 0 8px rgba(165, 180, 252, 0.4);">
+            AI FACIAL SCANNING (VIRTUAL)
+          </div>
+        </div>
+      `;
+      video.parentNode.appendChild(mockFace);
+    } else if (mockFace) {
+      mockFace.style.display = 'flex';
+    }
+    
+    startScan();
+  }
 
-          if (video.readyState >= 3) {
-            playVideo();
+  if (window.biometricMode === 'face') {
+    const mockFace = document.getElementById('mock-face-visual');
+    if (mockFace) mockFace.style.display = 'none';
+
+    if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+      navigator.mediaDevices.getUserMedia({ video: true })
+        .then(stream => {
+          if (video) {
+            video.style.display = 'block';
+            video.srcObject = stream;
+            const playVideo = () => {
+              video.play()
+                .then(() => startScan(stream))
+                .catch(e => {
+                  console.error("Video play failed:", e);
+                  startScan(stream);
+                });
+            };
+
+            if (video.readyState >= 3) {
+              playVideo();
+            } else {
+              video.oncanplay = playVideo;
+            }
           } else {
-            video.oncanplay = playVideo;
+            startScan(stream);
           }
-        } else {
-          startScan(stream);
-        }
-      })
-      .catch(err => {
-        console.error("Biometric access denied:", err);
-        const errorMsg = err.name === 'NotAllowedError' ?
-          "Camera permission denied. Please allow camera access in your browser settings." :
-          "Biometric sensor (camera) not accessible or already in use.";
-        alert(errorMsg + " Switching to virtual biometric mode.");
-        window.setBiometricMode('finger');
-        startScan();
-      });
+        })
+        .catch(err => {
+          console.warn("Biometric camera access failed. Falling back to virtual facial scanner:", err);
+          setupVirtualFacialScanner();
+        });
+    } else {
+      console.warn("navigator.mediaDevices or getUserMedia not available (non-secure origin). Falling back to virtual facial scanner.");
+      setupVirtualFacialScanner();
+    }
   } else {
     startScan();
   }
@@ -692,8 +918,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const user = JSON.parse(localStorage.getItem('user'));
     if (!user) {
       if (isAdminPage) {
-        const adminAccount = localStorage.getItem('adminAccount');
-        window.location.href = adminAccount ? 'admin-login.html' : 'admin-signup.html';
+        window.location.href = 'admin-login.html';
       } else {
         window.location.href = 'customer-login.html';
       }
@@ -715,6 +940,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const logoutBtn = document.getElementById('logout-btn');
   if (logoutBtn) {
     logoutBtn.addEventListener('click', () => {
+      if (window.cctvStream) {
+        window.cctvStream.getTracks().forEach(track => track.stop());
+      }
       localStorage.removeItem('user');
       window.location.href = 'index.html';
     });
@@ -1003,13 +1231,12 @@ document.addEventListener('DOMContentLoaded', () => {
             date: b.date,
             time: b.time
           }));
-          const qrUrlSm = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${payload}`;
-          const qrUrlLg = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${payload}`;
 
+          const containerId = `qrcode-table-${b.id}`;
           const qrImg = showQr
             ? `<div style="text-align:center; display:flex; flex-direction:column; align-items:center; gap:6px;">
-                 <img src="${qrUrlSm}" alt="QR code" style="width:70px; height:70px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1);">
-                 <button class="btn" style="padding: 4px 8px; font-size: 0.7rem; background: #3b82f6; border: none; border-radius: 4px;" onclick="window.downloadOfflineQR('${qrUrlLg}', '${b.id}')">⬇️ Download QR</button>
+                 <div id="${containerId}" style="width:70px; height:70px; display:flex; align-items:center; justify-content:center; background:white; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); overflow:hidden;"></div>
+                 <button class="btn" style="padding: 4px 8px; font-size: 0.7rem; background: #3b82f6; border: none; border-radius: 4px;" onclick="window.downloadOfflineQR('${containerId}', '${b.id}')">⬇️ Download QR</button>
                </div>`
             : `<span style="color:#94a3b8; font-size:0.8rem; font-style:italic;">${translations[localStorage.getItem('language') || 'en'][b.status] || b.status}</span>`;
 
@@ -1039,17 +1266,31 @@ document.addEventListener('DOMContentLoaded', () => {
               <td>${qrImg}</td>
             `;
           tbody.appendChild(row);
+
+          if (showQr) {
+            if (typeof QRCode !== 'undefined') {
+              new QRCode(document.getElementById(containerId), {
+                text: payload,
+                width: 70,
+                height: 70,
+                correctLevel: QRCode.CorrectLevel.M
+              });
+            } else {
+              console.warn('QRCode library not loaded, falling back to online QR API');
+              document.getElementById(containerId).innerHTML = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=70x70&data=${payload}" style="width:100%; height:100%;">`;
+            }
+          }
         });
       }
     }
   };
 
-  if (window.location.pathname.includes('dashboard.html')) {
+  if (currentPage === 'dashboard.html') {
     window.renderCustomerBookings();
   }
 
   // ---------- BOOKING PAGE ----------
-  if (window.location.pathname.includes('booking.html')) {
+  if (currentPage === 'booking.html') {
     const dateInput = document.getElementById('booking-date');
     const slotsContainer = document.getElementById('slots-container');
     const bookBtn = document.getElementById('book-btn');
@@ -1126,15 +1367,19 @@ document.addEventListener('DOMContentLoaded', () => {
         let isPastSlot = false;
         if (isToday) {
           const currentHour = new Date().getHours();
-          const timeParts = slot.time.split('–');
-          const endStr = timeParts[1].trim(); // e.g. "9 AM" or "12 PM"
-          const endStrParts = endStr.split(' ');
-          let endHour = parseInt(endStrParts[0]);
-          const endAmpm = endStrParts[1];
-          if (endAmpm === 'PM' && endHour !== 12) endHour += 12;
-          if (endAmpm === 'AM' && endHour === 12) endHour = 0;
+          const timeParts = slot.time.split(/[–—-]/);
+          if (timeParts.length > 1 && timeParts[1]) {
+            const endStr = timeParts[1].trim(); // e.g. "9 AM" or "12 PM"
+            const match = endStr.match(/(\d+)\s*(AM|PM)/i);
+            if (match) {
+              let endHour = parseInt(match[1], 10);
+              const endAmpm = match[2].toUpperCase();
+              if (endAmpm === 'PM' && endHour !== 12) endHour += 12;
+              if (endAmpm === 'AM' && endHour === 12) endHour = 0;
 
-          if (currentHour >= endHour) isPastSlot = true;
+              if (currentHour >= endHour) isPastSlot = true;
+            }
+          }
         }
 
         const slotDiv = document.createElement('div');
@@ -1143,7 +1388,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
         slotDiv.dataset.index = index;
         slotDiv.innerHTML = `
-            ${isBest ? `<span style="background:var(--success); color:white; font-size:0.6rem; padding:2px 6px; border-radius:10px; position:absolute; top:-10px; left:50%; transform:translateX(-50%);">AI SUGGESTED</span>` : ''}
+            ${isBest ? `<span style="background: var(--success); color: white; font-size: 0.55rem; font-weight: 700; padding: 4px 8px; border-radius: 6px; position: absolute; top: -15px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; line-height: 1.2; letter-spacing: 0.5px; z-index: 10;">
+              <span style="font-size: 0.5rem; opacity: 0.9; letter-spacing: 1px;">-- AI --</span>
+              <span>SUGGESTED</span>
+            </span>` : ''}
             <strong>${slot.time}</strong>
             <span style="font-size:0.7rem; color:${(rushPercent > 80 || isPastSlot) ? 'var(--danger)' : 'var(--text-muted)'}">
               ${isPastSlot ? '🚫 Passed' : (rushPercent > 80 ? '🔥 High Rush' : `${slot.capacity - slot.booked} spots left`)}
@@ -1177,6 +1425,9 @@ document.addEventListener('DOMContentLoaded', () => {
           bookBtn.disabled = false;
           renderSlots(slots);
         }
+      } else {
+        slotsContainer.innerHTML = '<p style="color:#64748b; font-style:italic;">Please select a date to view available time slots.</p>';
+        bookBtn.disabled = true;
       }
     });
 
@@ -1370,8 +1621,6 @@ document.addEventListener('DOMContentLoaded', () => {
           date: finalBooking.date,
           time: finalBooking.time
         }));
-        const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${payload}`;
-
         const overlay = document.createElement('div');
         overlay.style.position = 'fixed';
         overlay.style.top = '0';
@@ -1395,13 +1644,25 @@ document.addEventListener('DOMContentLoaded', () => {
             <p style="color:#991b1b; font-size:0.85rem; margin:5px 0 0 0;">Download this QR Code now. If the shop loses internet or you don't have signal, just show the saved image!</p>
           </div>
           
-          <img src="${qrUrl}" style="width:220px; height:220px; margin-bottom:20px; border-radius:12px; border:4px solid #f1f5f9; box-shadow: 0 4px 10px rgba(0,0,0,0.1);">
+          <div id="qrcode-booking-confirm" style="width:220px; height:220px; margin:0 auto 20px auto; border-radius:12px; border:4px solid #f1f5f9; box-shadow: 0 4px 10px rgba(0,0,0,0.1); display:flex; align-items:center; justify-content:center; background:white; overflow:hidden;"></div>
           <br>
-          <button class="btn" style="background:#3b82f6; width:100%; border:none; padding:12px; font-size:1.1rem; margin-bottom:12px; font-weight:bold;" onclick="window.downloadOfflineQR('${qrUrl}', '${finalBooking.id}')">⬇️ Download to Gallery</button>
+          <button class="btn" style="background:#3b82f6; width:100%; border:none; padding:12px; font-size:1.1rem; margin-bottom:12px; font-weight:bold;" onclick="window.downloadOfflineQR('qrcode-booking-confirm', '${finalBooking.id}')">⬇️ Download to Gallery</button>
           <button class="btn btn-secondary" style="width:100%; padding:10px; border:none; background:#f1f5f9; color:#475569;" onclick="window.location.href='dashboard.html'">Go to Dashboard</button>
         </div>
       `;
         document.body.appendChild(overlay);
+
+        if (typeof QRCode !== 'undefined') {
+          new QRCode(document.getElementById('qrcode-booking-confirm'), {
+            text: payload,
+            width: 220,
+            height: 220,
+            correctLevel: QRCode.CorrectLevel.M
+          });
+        } else {
+          console.warn('QRCode library not loaded, falling back to online QR API');
+          document.getElementById('qrcode-booking-confirm').innerHTML = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${payload}" style="width:100%; height:100%;">`;
+        }
 
       }); // End of btn-confirm-yes listener
     });
@@ -1439,21 +1700,21 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ---------- CUSTOMER DASHBOARD ----------
-  if (window.location.pathname.includes('dashboard.html')) {
+  if (currentPage === 'dashboard.html') {
     window.renderCustomerBookings();
   }
 
 
   // ---------- ADMIN DASHBOARD ----------
   window.renderAdminDashboard = function () {
-    if (!window.location.pathname.includes('admin.html')) return;
+    if (currentPage !== 'admin.html') return;
     const bookingsList = document.getElementById('bookings-list');
     const pauseBtn = document.getElementById('pause-bookings-btn');
 
     if (pauseBtn) {
       const isPaused = localStorage.getItem('bookingsPaused') === 'true';
       pauseBtn.textContent = isPaused ? 'Resume Bookings' : 'Pause New Bookings';
-      pauseBtn.addEventListener('click', () => {
+      pauseBtn.onclick = () => {
         const paused = localStorage.getItem('bookingsPaused') !== 'true';
         localStorage.setItem('bookingsPaused', paused);
         pauseBtn.textContent = paused ? 'Resume Bookings' : 'Pause New Bookings';
@@ -1472,7 +1733,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
           alert('Bookings resumed.');
         }
-      });
+      };
     }
 
     let bookings = refreshExpiredBookings();
@@ -1662,6 +1923,7 @@ document.addEventListener('DOMContentLoaded', () => {
               <button class="btn btn-secondary" onclick="markCollected(${b.id})">${translations[lang].markCollected}</button>
               <button class="btn btn-secondary" onclick="verifyDetails(${b.id})" style="margin-left:5px; background-color:#3498db; border:none;">${translations[lang].verifyDetails}</button>
               <button class="btn btn-secondary" onclick="adminReschedule(${b.id})" style="margin-left:5px; background-color:#f39c12; border:none;">${translations[lang].reschedule}</button>
+              <button class="btn btn-secondary" onclick="sendReminder(${b.id})" style="margin-left:5px; background-color:#2ecc71; border:none;">🔔 Remind</button>
             ` : ''}
             ${currentStatus === 'collected' ? `
               <div style="display:flex; align-items:center; gap:8px;">
@@ -1807,49 +2069,22 @@ document.addEventListener('DOMContentLoaded', () => {
           ${familyOptions}
         </select>
       </div>
-      
-      <div id="scanner-container" style="display: none; text-align: center; margin-bottom: 20px;">
-        <div class="scanner-animation" style="width: 100px; height: 100px; border: 3px solid #3498db; border-radius: 10px; margin: 0 auto; position: relative; overflow: hidden; background: #e2e8f0;">
-            <div style="position: absolute; width: 100%; height: 3px; background: #2ecc71; box-shadow: 0 0 10px #2ecc71; animation: scan 1.5s infinite linear;"></div>
-            <div style="font-size: 3.5rem; line-height: 100px;">🧑</div>
-        </div>
-        <p style="margin-top: 10px; color: #3498db; font-weight: bold;" id="scanner-text">Scanning Face / Biometrics...</p>
-      </div>
-
-      <button id="start-verify-btn" class="btn" style="width: 100%; height: 3rem; background: #3498db; margin-bottom: 10px;" onclick="
+      <button id="start-verify-btn" class="btn" style="width: 100%; height: 3rem; background: #2ecc71; border: none; font-weight: bold; margin-bottom: 10px;" onclick="
         const collectorName = document.getElementById('admin-collector-name').value;
-        document.getElementById('scanner-container').style.display = 'block';
-        document.getElementById('start-verify-btn').style.display = 'none';
-        document.getElementById('admin-collector-name').disabled = true;
-        setTimeout(() => {
-            document.getElementById('scanner-text').innerHTML = '✅ Verified Successfully!';
-            document.getElementById('scanner-text').style.color = '#2ecc71';
-            
-            let currentBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-            const bIndex = currentBookings.findIndex(b => b.id === ${id});
-            if (bIndex !== -1) {
-                currentBookings[bIndex].collectorName = collectorName;
-                localStorage.setItem('bookings', JSON.stringify(currentBookings));
-                if (typeof window.renderAdminDashboard === 'function') {
-                    window.renderAdminDashboard();
-                }
+        let currentBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+        const bIndex = currentBookings.findIndex(b => b.id === ${id});
+        if (bIndex !== -1) {
+            currentBookings[bIndex].collectorName = collectorName;
+            localStorage.setItem('bookings', JSON.stringify(currentBookings));
+            if (typeof window.renderAdminDashboard === 'function') {
+                window.renderAdminDashboard();
             }
-            
-            setTimeout(() => {
-                window.closeModal();
-            }, 1500);
-        }, 3000);
-      ">📷 Start Face / Biometric Scan</button>
+        }
+        alert('✅ Details verified successfully for: ' + collectorName);
+        window.closeModal();
+      ">✅ Verify Details</button>
       
       <button class="btn btn-secondary" style="width: 100%; background: #94a3b8; border: none; color: white;" onclick="window.closeModal()">🔙 Cancel</button>
-      
-      <style>
-        @keyframes scan {
-            0% { top: 0; }
-            50% { top: 100%; }
-            100% { top: 0; }
-        }
-      </style>
     `;
 
     if (typeof window.customShowModal === 'function') {
@@ -2275,16 +2510,313 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Initial call for main dashboard if table exists
-  if (window.location.pathname.includes('admin.html')) {
+  if (currentPage === 'admin.html') {
     window.renderPendingShipments();
+    // Request actual hardware camera for Live Crowd Monitor widget
+    if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+      navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 } })
+        .then(async stream => {
+          window.cctvStream = stream;
+          const cctvVideo = document.getElementById('cctv-video');
+          if (cctvVideo) {
+            cctvVideo.srcObject = stream;
+            await cctvVideo.play().catch(e => console.error("CCTV Video play error:", e));
+            
+            // Start real-time AI face detection if TFJS is loaded
+            let checkCount = 0;
+            const initDetector = setInterval(() => {
+              if (typeof faceDetection !== 'undefined') {
+                clearInterval(initDetector);
+                window.startRealTimeAICrowdMonitor(cctvVideo);
+              } else {
+                checkCount++;
+                if (checkCount > 30) { // 3 seconds max wait
+                  clearInterval(initDetector);
+                  console.warn("Face detection CDN did not load. Showing camera feed without AI overlays.");
+                  const badgeEl = document.getElementById('crowd-alert-badge');
+                  if (badgeEl) {
+                    badgeEl.textContent = '🟢 LIVE FEED (AI OFFLINE)';
+                    badgeEl.style.background = '#0d9488';
+                  }
+                }
+              }
+            }, 100);
+          }
+        })
+        .catch(err => {
+          console.warn("CCTV hardware camera permission denied or unavailable:", err);
+          window.simulateCrowdFluctuation();
+        });
+    } else {
+      window.simulateCrowdFluctuation();
+    }
   }
+
+  // ---------- LIVE CROWD MONITORING ----------
+  window.drawCCTVBoundingBoxes = function (count) {
+    const wrapper = document.getElementById('cctv-boxes-wrapper');
+    if (!wrapper) return;
+    wrapper.innerHTML = '';
+    
+    for (let i = 0; i < count; i++) {
+      const box = document.createElement('div');
+      const width = Math.floor(Math.random() * (22 - 14 + 1)) + 14;
+      const height = Math.floor(Math.random() * (55 - 35 + 1)) + 35;
+      const left = Math.floor(Math.random() * (85 - 5 + 1)) + 5;
+      const top = Math.floor(Math.random() * (55 - 15 + 1)) + 15;
+      
+      const isRedAlert = count >= 15;
+      const color = isRedAlert ? '#ef4444' : '#10b981';
+      const bgColor = isRedAlert ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)';
+      
+      box.style.position = 'absolute';
+      box.style.width = `${width}px`;
+      box.style.height = `${height}px`;
+      box.style.left = `${left}%`;
+      box.style.top = `${top}%`;
+      box.style.border = `1px solid ${color}`;
+      box.style.background = bgColor;
+      box.style.borderRadius = '2px';
+      box.style.pointerEvents = 'none';
+      
+      box.innerHTML = `
+        <div style="position: absolute; top:-1px; left:-1px; width:4px; height:4px; border-top:1px solid ${color}; border-left:1px solid ${color};"></div>
+        <div style="position: absolute; top:-1px; right:-1px; width:4px; height:4px; border-top:1px solid ${color}; border-right:1px solid ${color};"></div>
+        <div style="position: absolute; bottom:-1px; left:-1px; width:4px; height:4px; border-bottom:1px solid ${color}; border-left:1px solid ${color};"></div>
+        <div style="position: absolute; bottom:-1px; right:-1px; width:4px; height:4px; border-bottom:1px solid ${color}; border-right:1px solid ${color};"></div>
+        <span style="position: absolute; top: -12px; left: 0; color: ${color}; font-family: monospace; font-size: 0.45rem; font-weight: bold; background: rgba(15,23,42,0.85); padding: 1px 3px; border-radius: 2px; white-space: nowrap; line-height: 1;">
+          P_${Math.floor(Math.random() * 900) + 100}
+        </span>
+      `;
+      wrapper.appendChild(box);
+    }
+  };
+
+  window.drawRealTimeFaceBoundingBoxes = function (faces, videoWidth, videoHeight, isRedAlert) {
+    const wrapper = document.getElementById('cctv-boxes-wrapper');
+    if (!wrapper) return;
+    wrapper.innerHTML = '';
+    
+    const color = isRedAlert ? '#ef4444' : '#10b981';
+    const bgColor = isRedAlert ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)';
+    
+    faces.forEach((face, index) => {
+      const boxData = face.box;
+      if (!boxData) return;
+      
+      const { xMin, yMin, width, height } = boxData;
+      
+      // Calculate mirrored x coordinate (transform: scaleX(-1))
+      const mirroredX = videoWidth - xMin - width;
+      
+      // Percent values for absolute overlay wrapping
+      const leftPercent = (mirroredX / videoWidth) * 100;
+      const topPercent = (yMin / videoHeight) * 100;
+      const widthPercent = (width / videoWidth) * 100;
+      const heightPercent = (height / videoHeight) * 100;
+      
+      const box = document.createElement('div');
+      box.style.position = 'absolute';
+      box.style.width = `${widthPercent}%`;
+      box.style.height = `${heightPercent}%`;
+      box.style.left = `${leftPercent}%`;
+      box.style.top = `${topPercent}%`;
+      box.style.border = `1px solid ${color}`;
+      box.style.background = bgColor;
+      box.style.borderRadius = '2px';
+      box.style.pointerEvents = 'none';
+      
+      box.innerHTML = `
+        <div style="position: absolute; top:-1px; left:-1px; width:4px; height:4px; border-top:1px solid ${color}; border-left:1px solid ${color};"></div>
+        <div style="position: absolute; top:-1px; right:-1px; width:4px; height:4px; border-top:1px solid ${color}; border-right:1px solid ${color};"></div>
+        <div style="position: absolute; bottom:-1px; left:-1px; width:4px; height:4px; border-bottom:1px solid ${color}; border-left:1px solid ${color};"></div>
+        <div style="position: absolute; bottom:-1px; right:-1px; width:4px; height:4px; border-bottom:1px solid ${color}; border-right:1px solid ${color};"></div>
+        <span style="position: absolute; top: -12px; left: 0; color: ${color}; font-family: monospace; font-size: 0.45rem; font-weight: bold; background: rgba(15,23,42,0.85); padding: 1px 3px; border-radius: 2px; white-space: nowrap; line-height: 1;">
+          P_${index + 101}
+        </span>
+      `;
+      wrapper.appendChild(box);
+    });
+  };
+
+  window.startRealTimeAICrowdMonitor = async function (video) {
+    console.log("Initializing Real-Time AI Face Crowd Monitor...");
+    try {
+      const model = faceDetection.SupportedModels.MediaPipeFaceDetector;
+      const detector = await faceDetection.createDetector(model, { runtime: 'tfjs', maxFaces: 10 });
+      console.log("Real-time face detector loaded for CCTV monitor!");
+      
+      window.cctvAIDetectionActive = true;
+      
+      const detectionLoop = async () => {
+        if (!window.cctvAIDetectionActive || video.paused || video.ended) return;
+        
+        try {
+          const faces = await detector.estimateFaces(video);
+          const detectedCount = faces.length;
+          
+          const countEl = document.getElementById('crowd-count-num');
+          const badgeEl = document.getElementById('crowd-alert-badge');
+          const alertEl = document.getElementById('crowd-alert-text');
+          
+          if (countEl) countEl.textContent = detectedCount;
+          
+          // Demo threshold: alert if 2 or more people in camera view
+          const DEMO_THRESHOLD = 2;
+          if (detectedCount >= DEMO_THRESHOLD) {
+            if (badgeEl) {
+              badgeEl.textContent = '⚠️ HEAVY CROWD';
+              badgeEl.style.background = '#ef4444';
+              badgeEl.classList.add('pulse-glow');
+            }
+            if (alertEl) alertEl.style.display = 'block';
+          } else {
+            if (badgeEl) {
+              badgeEl.textContent = '✅ NORMAL DENSITY';
+              badgeEl.style.background = '#10b981';
+              badgeEl.classList.remove('pulse-glow');
+            }
+            if (alertEl) alertEl.style.display = 'none';
+          }
+          
+          window.drawRealTimeFaceBoundingBoxes(faces, video.videoWidth, video.videoHeight, detectedCount >= DEMO_THRESHOLD);
+        } catch (e) {
+          console.error("AI CCTV estimation error:", e);
+        }
+        
+        setTimeout(() => requestAnimationFrame(detectionLoop), 300);
+      };
+      
+      requestAnimationFrame(detectionLoop);
+    } catch (e) {
+      console.error("Failed to load real-time face detector:", e);
+    }
+  };
+
+  window.toggleCCTVCamera = function () {
+    const btn = document.getElementById('btn-toggle-camera');
+    const cctvVideo = document.getElementById('cctv-video');
+    const wrapper = document.getElementById('cctv-boxes-wrapper');
+    const countEl = document.getElementById('crowd-count-num');
+    const badgeEl = document.getElementById('crowd-alert-badge');
+    const alertEl = document.getElementById('crowd-alert-text');
+    
+    if (!btn) return;
+    
+    if (window.cctvStream && window.cctvStream.active) {
+      console.log("Stopping CCTV Camera Stream...");
+      window.cctvAIDetectionActive = false;
+      window.cctvStream.getTracks().forEach(track => track.stop());
+      
+      if (cctvVideo) {
+        cctvVideo.srcObject = null;
+        cctvVideo.style.display = 'none';
+      }
+      
+      if (wrapper) wrapper.innerHTML = '';
+      if (countEl) countEl.textContent = '0';
+      
+      if (badgeEl) {
+        badgeEl.textContent = '🎥 CAMERA OFFLINE';
+        badgeEl.style.background = '#475569';
+        badgeEl.classList.remove('pulse-glow');
+      }
+      if (alertEl) alertEl.style.display = 'none';
+      
+      btn.textContent = '📷 Start Camera';
+      btn.style.background = '#10b981';
+    } else {
+      console.log("Starting CCTV Camera Stream...");
+      btn.textContent = '⌛ Connecting...';
+      btn.disabled = true;
+      
+      if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+        navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 } })
+          .then(async stream => {
+            window.cctvStream = stream;
+            btn.disabled = false;
+            btn.textContent = '🛑 Stop Camera';
+            btn.style.background = '#ef4444';
+            
+            if (cctvVideo) {
+              cctvVideo.style.display = 'block';
+              cctvVideo.srcObject = stream;
+              await cctvVideo.play().catch(e => console.error(e));
+              
+              if (typeof faceDetection !== 'undefined') {
+                window.startRealTimeAICrowdMonitor(cctvVideo);
+              } else {
+                console.warn("Face detection CDN not loaded. Showing camera feed without AI overlays.");
+                if (badgeEl) {
+                  badgeEl.textContent = '🟢 LIVE FEED (AI OFFLINE)';
+                  badgeEl.style.background = '#0d9488';
+                }
+              }
+            }
+          })
+          .catch(err => {
+            console.error(err);
+            btn.disabled = false;
+            btn.textContent = '📷 Start Camera';
+            btn.style.background = '#10b981';
+            alert("Camera access denied or unavailable.");
+          });
+      } else {
+        btn.disabled = false;
+        btn.textContent = '📷 Start Camera';
+        btn.style.background = '#10b981';
+        alert("Camera not supported on this browser context.");
+      }
+    }
+  };
+
+  window.simulateCrowdFluctuation = function () {
+    window.cctvAIDetectionActive = false; // Pause live AI detection to display demo
+    const countEl = document.getElementById('crowd-count-num');
+    const badgeEl = document.getElementById('crowd-alert-badge');
+    const alertEl = document.getElementById('crowd-alert-text');
+    
+    if (!countEl) return;
+    
+    const count = Math.floor(Math.random() * (25 - 5 + 1)) + 5;
+    
+    let current = parseInt(countEl.textContent) || 0;
+    const step = count > current ? 1 : -1;
+    const interval = setInterval(() => {
+      if (current === count) {
+        clearInterval(interval);
+        
+        if (count >= 15) {
+          if (badgeEl) {
+            badgeEl.textContent = '⚠️ HEAVY CROWD';
+            badgeEl.style.background = '#ef4444';
+            badgeEl.classList.add('pulse-glow');
+          }
+          if (alertEl) alertEl.style.display = 'block';
+        } else {
+          if (badgeEl) {
+            badgeEl.textContent = '✅ NORMAL DENSITY';
+            badgeEl.style.background = '#10b981';
+            badgeEl.classList.remove('pulse-glow');
+          }
+          if (alertEl) alertEl.style.display = 'none';
+        }
+        
+        window.drawCCTVBoundingBoxes(count);
+      } else {
+        current += step;
+        countEl.textContent = current;
+        window.drawCCTVBoundingBoxes(current);
+      }
+    }, 50);
+  };
 
   // ---------- ADMIN SIGNUP ----------
   if (currentPage === 'admin-signup.html') {
-    const adminAccount = localStorage.getItem('adminAccount');
+    const adminAccountsJson = localStorage.getItem('adminAccounts');
     const user = JSON.parse(localStorage.getItem('user'));
 
-    console.log("Admin Signup Page detected. adminAccount exists:", !!adminAccount);
+    console.log("Admin Signup Page detected. adminAccounts exists:", !!adminAccountsJson);
 
     // If already logged in as admin, go to dashboard
     if (user && user.role === 'admin') {
@@ -2293,18 +2825,11 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    // If account already exists, redirect to login
-    if (adminAccount) {
-      console.log("Admin account already exists. Redirecting to admin-login.html");
-      window.location.href = 'admin-login.html';
-      return;
-    }
-
     const signupForm = document.getElementById('admin-signup-form');
     if (signupForm) {
       signupForm.addEventListener('submit', (e) => {
         e.preventDefault();
-        const email = document.getElementById('admin-signup-email').value.trim();
+        const email = document.getElementById('admin-signup-email').value.trim().toLowerCase();
         const password = document.getElementById('admin-signup-password').value.trim();
         const confirmPassword = document.getElementById('admin-signup-confirm').value.trim();
 
@@ -2313,8 +2838,26 @@ document.addEventListener('DOMContentLoaded', () => {
           return;
         }
 
+        let adminAccounts = [];
+        try {
+          adminAccounts = JSON.parse(localStorage.getItem('adminAccounts') || '[]');
+          if (!Array.isArray(adminAccounts)) adminAccounts = [];
+        } catch (err) {
+          adminAccounts = [];
+        }
+
+        if (adminAccounts.some(acc => acc.email.trim().toLowerCase() === email)) {
+          alert('An admin account with this email already exists.');
+          return;
+        }
+
         const accountData = { email, password };
+        adminAccounts.push(accountData);
+        localStorage.setItem('adminAccounts', JSON.stringify(adminAccounts));
+        
+        // Sync legacy key just in case
         localStorage.setItem('adminAccount', JSON.stringify(accountData));
+
         console.log("Admin account saved:", accountData);
         alert('Admin signup successful! Account created for: ' + email + '. Redirecting to login...');
         window.location.href = 'admin-login.html';
@@ -2322,14 +2865,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-
-
   // ---------- ADMIN LOGIN ----------
   if (currentPage === 'admin-login.html') {
-    const adminAccount = localStorage.getItem('adminAccount');
+    const adminAccountsJson = localStorage.getItem('adminAccounts');
     const user = JSON.parse(localStorage.getItem('user'));
 
-    console.log("Admin Login Page detected. adminAccount exists:", !!adminAccount);
+    console.log("Admin Login Page detected. adminAccounts exists:", !!adminAccountsJson);
 
     // If already logged in as admin, go to dashboard
     if (user && user.role === 'admin') {
@@ -2338,46 +2879,44 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    // If no admin account exists, redirect to signup
-    if (!adminAccount) {
-      console.log("No admin account found. Redirecting to admin-signup.html");
-      window.location.href = 'admin-signup.html';
-      return;
-    }
-
     const loginForm = document.getElementById('admin-login-form');
     if (loginForm) {
       loginForm.addEventListener('submit', (e) => {
         e.preventDefault();
-        const email = document.getElementById('admin-email').value.trim();
+        const email = document.getElementById('admin-email').value.trim().toLowerCase();
         const password = document.getElementById('admin-password').value.trim();
 
-        const stored = localStorage.getItem('adminAccount');
-        console.log("Attempting login with email:", email);
-        console.log("Stored admin account:", stored);
+        let adminAccounts = [];
+        try {
+          adminAccounts = JSON.parse(localStorage.getItem('adminAccounts') || '[]');
+          if (!Array.isArray(adminAccounts)) adminAccounts = [];
+        } catch (err) {
+          adminAccounts = [];
+        }
 
-        if (stored) {
-          const adminAcc = JSON.parse(stored);
-          if (adminAcc.email === email && adminAcc.password === password) {
-            localStorage.setItem('user', JSON.stringify({ name: email, role: 'admin' }));
-            window.location.href = 'admin.html';
-            return;
-          } else if (email !== 'admin' || password !== 'admin') {
-            alert('Invalid email or password for admin.');
-            return;
-          }
+        console.log("Attempting login with email:", email);
+
+        // Check if there is a match in registered adminAccounts
+        const matchedAdmin = adminAccounts.find(acc => acc.email.trim().toLowerCase() === email && acc.password === password);
+
+        if (matchedAdmin) {
+          localStorage.setItem('user', JSON.stringify({ name: email, role: 'admin' }));
+          window.location.href = 'admin.html';
+          return;
         }
 
         // Demo fallback (only if no custom account matches or if explicitly using admin/admin)
         if (email === 'admin' && password === 'admin') {
           localStorage.setItem('user', JSON.stringify({ name: 'Admin', role: 'admin' }));
           window.location.href = 'admin.html';
-        } else {
-          alert('Invalid credentials. Please check your email and password.');
+          return;
         }
+
+        alert('Invalid email or password for admin.');
       });
     }
   }
+
 
 
 
@@ -2497,17 +3036,34 @@ window.downloadReceipt = function (bookingId) {
 if (currentPage === 'rebook.html') {
   const slotsContainer = document.getElementById('rebook-slots-container');
   const rebookBtn = document.getElementById('rebook-confirm-btn');
-  const lastDayDisplay = document.getElementById('last-day-display');
+  const dateInput = document.getElementById('rebook-date');
 
-  if (slotsContainer && rebookBtn) {
+  if (slotsContainer && rebookBtn && dateInput) {
     const today = new Date();
-    // Calculate last day of current month
-    const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0);
-    const lastDayStr = lastDay.toISOString().split('T')[0];
+    const shopClosingHour = 17; // 5 PM
 
-    if (lastDayDisplay) {
-      lastDayDisplay.textContent = lastDayStr;
+    let defaultDate = new Date(today);
+    if (today.getHours() >= shopClosingHour) {
+      defaultDate.setDate(today.getDate() + 1);
     }
+
+    const nextWeek = new Date(today);
+    nextWeek.setDate(today.getDate() + 7);
+
+    const toISODate = (d) => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    };
+
+    if (today.getHours() >= shopClosingHour) {
+      dateInput.min = toISODate(defaultDate);
+    } else {
+      dateInput.min = toISODate(today);
+    }
+    dateInput.max = toISODate(nextWeek);
+    if (!dateInput.value) dateInput.value = toISODate(defaultDate);
 
     const slots = [
       { time: '8–9 AM', capacity: 30, booked: 25 },
@@ -2521,14 +3077,40 @@ if (currentPage === 'rebook.html') {
       { time: '4–5 PM', capacity: 30, booked: 2 },
     ];
 
+    function checkDailyLimit(selectedDate) {
+      const allBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+      const dailyBookings = allBookings.filter(b => b.date === selectedDate && b.status === 'booked');
+      return dailyBookings.length < 270;
+    }
+
     function renderRebookSlots() {
       slotsContainer.innerHTML = '';
       slots.forEach((slot, index) => {
+        // Disable past slots if booking for TODAY
+        const isToday = dateInput.value === toISODate(new Date());
+        let isPastSlot = false;
+        if (isToday) {
+          const currentHour = new Date().getHours();
+          const timeParts = slot.time.split(/[–—-]/);
+          if (timeParts.length > 1 && timeParts[1]) {
+            const endStr = timeParts[1].trim();
+            const match = endStr.match(/(\d+)\s*(AM|PM)/i);
+            if (match) {
+              let endHour = parseInt(match[1], 10);
+              const endAmpm = match[2].toUpperCase();
+              if (endAmpm === 'PM' && endHour !== 12) endHour += 12;
+              if (endAmpm === 'AM' && endHour === 12) endHour = 0;
+
+              if (currentHour >= endHour) isPastSlot = true;
+            }
+          }
+        }
+
         const slotDiv = document.createElement('div');
-        slotDiv.className = `slot-card ${slot.booked >= slot.capacity ? 'disabled' : ''}`;
+        slotDiv.className = `slot-card ${(slot.booked >= slot.capacity || isPastSlot) ? 'disabled' : ''}`;
         slotDiv.innerHTML = `
           <strong>${slot.time}</strong>
-          <span>Available: ${slot.capacity - slot.booked}</span>
+          <span>${isPastSlot ? '🚫 Passed' : `Available: ${slot.capacity - slot.booked}`}</span>
         `;
         slotDiv.addEventListener('click', () => {
           if (!slotDiv.classList.contains('disabled')) {
@@ -2540,7 +3122,29 @@ if (currentPage === 'rebook.html') {
       });
     }
 
+    dateInput.addEventListener('change', () => {
+      const selectedDate = dateInput.value;
+      if (selectedDate) {
+        if (!checkDailyLimit(selectedDate)) {
+          slotsContainer.innerHTML = '<p style="color:red;">Daily limit reached. No slots available.</p>';
+          rebookBtn.disabled = true;
+        } else {
+          rebookBtn.disabled = false;
+          renderRebookSlots();
+        }
+      } else {
+        slotsContainer.innerHTML = '<p style="color:#64748b; font-style:italic;">Please select a date to view available time slots.</p>';
+        rebookBtn.disabled = true;
+      }
+    });
+
     rebookBtn.addEventListener('click', () => {
+      const selectedDate = dateInput.value;
+      if (!selectedDate) {
+        alert('Please select a date.');
+        return;
+      }
+      
       const selectedSlot = document.querySelector('.slot-card.selected');
       if (!selectedSlot) {
         alert('Please select a time slot.');
@@ -2553,7 +3157,7 @@ if (currentPage === 'rebook.html') {
         customerName: user.name,
         rationCard: user.rationCard || '1234567890',
         phone: user.phone || '+918247087380',
-        date: lastDayStr,
+        date: selectedDate,
         time: selectedSlot.querySelector('strong').textContent,
         status: 'booked',
         type: 'rebooked'
@@ -2570,11 +3174,12 @@ if (currentPage === 'rebook.html') {
         body: JSON.stringify(newBooking)
       }).catch(err => console.error('Cloud Sync Failed:', err));
 
-      alert('Re-booking successful! Your slot is confirmed for the final day of the month.');
+      alert(`Re-booking successful! Your slot is confirmed for ${selectedDate}.`);
       window.location.href = 'dashboard.html';
     });
 
-    renderRebookSlots();
+    // Trigger initial render
+    dateInput.dispatchEvent(new Event('change'));
   }
 }
 // ---------- GOVERNMENT AUTO-REPORTING SYSTEM ----------
@@ -2749,6 +3354,16 @@ window.resetFeedbackForm = function () {
 
 // Check if feedback was already submitted on page load
 document.addEventListener('DOMContentLoaded', () => {
+  const chatInput = document.getElementById('chat-input');
+  if (chatInput) {
+    chatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        sendChatMessage();
+      }
+    });
+  }
+
   if (currentPage === 'dashboard.html') {
     if (localStorage.getItem('feedbackSubmitted') === 'true') {
       const savedSentiment = localStorage.getItem('feedbackSentiment') || 'Recorded';
@@ -2876,18 +3491,40 @@ function initDashboardMap(district) {
 
 
 
-window.downloadOfflineQR = async function (url, id) {
+window.downloadOfflineQR = async function (urlOrContainerId, id) {
   try {
-    const response = await fetch(url);
-    const blob = await response.blob();
+    let href = null;
+    
+    // Check if the input is an element ID
+    const container = document.getElementById(urlOrContainerId);
+    if (container) {
+      const img = container.querySelector('img');
+      const canvas = container.querySelector('canvas');
+      if (img && img.src && img.src.startsWith('data:')) {
+        href = img.src;
+      } else if (canvas) {
+        href = canvas.toDataURL("image/png");
+      }
+    } else if (urlOrContainerId.startsWith('data:') || urlOrContainerId.startsWith('blob:')) {
+      href = urlOrContainerId;
+    }
+
+    if (!href) {
+      // Fallback: if it's a URL, fetch it
+      const response = await fetch(urlOrContainerId);
+      const blob = await response.blob();
+      href = URL.createObjectURL(blob);
+    }
+
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
+    link.href = href;
     link.download = `digital_ration_booking_${id}_offline.png`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     alert("✅ QR Code safely downloaded to your device gallery!\nYou can now use it at the shop even without internet.");
   } catch (e) {
+    console.error("Error downloading QR:", e);
     alert("Error saving image directly. Please take a screenshot of this page instead!");
   }
 };
@@ -2937,7 +3574,7 @@ window.showCustomerReportModal = function () {
   }
 
   const html = `
-    <h2 style="margin-bottom:15px; color:#1e293b;">📊 My Monthly Collection Report</h2>
+    <h2 style="margin-bottom:15px; color:#1e293b;">📊 My Collection Report</h2>
     <div style="max-height: 400px; overflow-y: auto; padding-right: 5px;">
       ${historyHtml}
     </div>
@@ -3029,53 +3666,63 @@ window.startSpotBiometricScan = function () {
   bar.style.width = '0%';
   successActions.style.display = 'none';
 
-  navigator.mediaDevices.getUserMedia({ video: true })
-    .then(stream => {
-      window.spotStream = stream;
-      video.srcObject = stream;
+  const runFallback = (err) => {
+    console.error("Camera error or not supported:", err);
+    status.innerText = "Camera not found. Using Virtual Fingerprint mode.";
+    window.setSpotBiometricMode('finger');
 
-      let progress = 0;
-      window.spotInterval = setInterval(() => {
-        progress += 5;
-        bar.style.width = progress + '%';
+    let progress = 0;
+    window.spotInterval = setInterval(() => {
+      progress += 5;
+      bar.style.width = progress + '%';
+      if (progress >= 100) {
+        clearInterval(window.spotInterval);
+        status.innerText = "✅ IDENTITY VERIFIED";
+        status.style.color = "var(--success)";
+        successActions.style.display = 'block';
+      }
+    }, 150);
+  };
 
-        const lang = localStorage.getItem('language') || 'en';
-        const spoofActive = translations[lang].antiSpoofing || "Anti-Spoofing ACTIVE";
+  const useCamera = navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function';
 
-        if (progress >= 30 && progress < 60) {
-          status.innerHTML = `<span style="color: #4f46e5; font-weight: bold; font-size: 0.8rem;">🛡️ ${spoofActive}</span><br>Analyzing Liveness...`;
-        } else if (progress >= 60 && progress < 90) {
-          status.innerText = "Verifying biometric hash...";
-        } else if (progress >= 90 && progress < 100) {
-          status.innerText = "Authentication successful!";
-        }
+  if (useCamera) {
+    navigator.mediaDevices.getUserMedia({ video: true })
+      .then(stream => {
+        window.spotStream = stream;
+        video.srcObject = stream;
 
-        if (progress >= 100) {
-          clearInterval(window.spotInterval);
-          status.innerText = "✅ IDENTITY VERIFIED";
-          status.style.color = "var(--success)";
-          successActions.style.display = 'block';
-          // stream.getTracks().forEach(track => track.stop());
-        }
-      }, 150);
-    })
-    .catch(err => {
-      console.error("Camera error:", err);
-      status.innerText = "Camera not found. Using Virtual Fingerprint mode.";
-      window.setSpotBiometricMode('finger');
+        let progress = 0;
+        window.spotInterval = setInterval(() => {
+          progress += 5;
+          bar.style.width = progress + '%';
 
-      let progress = 0;
-      window.spotInterval = setInterval(() => {
-        progress += 5;
-        bar.style.width = progress + '%';
-        if (progress >= 100) {
-          clearInterval(window.spotInterval);
-          status.innerText = "✅ IDENTITY VERIFIED";
-          status.style.color = "var(--success)";
-          successActions.style.display = 'block';
-        }
-      }, 150);
-    });
+          const lang = localStorage.getItem('language') || 'en';
+          const spoofActive = translations[lang].antiSpoofing || "Anti-Spoofing ACTIVE";
+
+          if (progress >= 30 && progress < 60) {
+            status.innerHTML = `<span style="color: #4f46e5; font-weight: bold; font-size: 0.8rem;">🛡️ ${spoofActive}</span><br>Analyzing Liveness...`;
+          } else if (progress >= 60 && progress < 90) {
+            status.innerText = "Verifying biometric hash...";
+          } else if (progress >= 90 && progress < 100) {
+            status.innerText = "Authentication successful!";
+          }
+
+          if (progress >= 100) {
+            clearInterval(window.spotInterval);
+            status.innerText = "✅ IDENTITY VERIFIED";
+            status.style.color = "var(--success)";
+            successActions.style.display = 'block';
+            // stream.getTracks().forEach(track => track.stop());
+          }
+        }, 150);
+      })
+      .catch(err => {
+        runFallback(err);
+      });
+  } else {
+    runFallback(new Error("navigator.mediaDevices or getUserMedia not available (non-secure origin)."));
+  }
 };
 
 window.submitSpotRegistration = async function () {

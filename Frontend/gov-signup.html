@@ -138,14 +138,14 @@
     document.getElementById('gov-signup-form').addEventListener('submit', function(e) {
       e.preventDefault();
       const name = document.getElementById('gov-name').value;
-      const email = document.getElementById('gov-email').value;
+      const email = document.getElementById('gov-email').value.trim().toLowerCase();
       const pass = document.getElementById('gov-password').value;
       const errorMsg = document.getElementById('error-msg');
       
       let govUsers = JSON.parse(localStorage.getItem('govUsers') || '[]');
       
       // Check if email already exists
-      const existingUser = govUsers.find(u => u.email === email);
+      const existingUser = govUsers.find(u => u.email.trim().toLowerCase() === email);
       if (existingUser) {
         errorMsg.style.display = 'block';
         return;

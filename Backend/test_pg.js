@@ -1,7 +1,7 @@
 const { Client } = require('pg');
 async function test() {
     const client = new Client({
-        connectionString: 'postgresql://postgres:Ganesh%404429@db.jgxvetczmzivvjbwnaqp.supabase.co:5432/postgres'
+        connectionString: 'postgresql://postgres:Ganesh%404429@db.uegiykwwyeanngwkznjp.supabase.co:5432/postgres'
     });
     try {
         await client.connect();

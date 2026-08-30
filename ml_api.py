@@ -26,15 +26,27 @@ def predict():
         gas_connection = data.get("gas_connection", "Yes")
         status = data.get("status", "Active")
 
+        # Transform features safely
+        def safe_transform(encoder, val, default_val=None):
+            if val in encoder.classes_:
+                return encoder.transform([val])[0]
+            cleaned = str(val).strip()
+            for cls in encoder.classes_:
+                if str(cls).lower() == cleaned.lower():
+                    return encoder.transform([cls])[0]
+            if default_val is not None and default_val in encoder.classes_:
+                return encoder.transform([default_val])[0]
+            return encoder.transform([encoder.classes_[0]])[0]
+
         input_data = pd.DataFrame([{
-            "district": le_district.transform([district])[0],
+            "district": safe_transform(le_district, district, "Chennai"),
             "family_members": family_members,
             "monthly_income": monthly_income,
             "rice_quota_kg": rice_quota_kg,
             "wheat_quota_kg": wheat_quota_kg,
             "sugar_quota_kg": sugar_quota_kg,
-            "gas_connection": le_gas.transform([gas_connection])[0],
-            "status": le_status.transform([status])[0]
+            "gas_connection": safe_transform(le_gas, gas_connection, "Yes"),
+            "status": safe_transform(le_status, status, "Active")
         }])
 
         prediction = model.predict(input_data)

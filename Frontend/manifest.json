@@ -1,6 +1,6 @@
 {
-  "name": "Smart PDS: Automated Time-Slot Booking & Distribution System",
-  "short_name": "DigitalRation",
+  "name": "FlowSlot: A Machine Learning and Deep Learning-Based Smart Slot Booking, Queue Management, and Crowd Monitoring System for the Public Distribution System",
+  "short_name": "FlowSlot",
   "start_url": "/index.html",
   "display": "standalone",
   "background_color": "#f8fafc",

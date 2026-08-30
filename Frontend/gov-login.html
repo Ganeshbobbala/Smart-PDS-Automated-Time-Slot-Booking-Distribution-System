@@ -131,9 +131,13 @@
   </div>
 
   <script>
+    if (localStorage.getItem('govLoggedIn') === 'true') {
+      window.location.href = 'gov.html';
+    }
+
     document.getElementById('gov-login-form').addEventListener('submit', function(e) {
       e.preventDefault();
-      const email = document.getElementById('gov-email').value;
+      const email = document.getElementById('gov-email').value.trim().toLowerCase();
       const pass = document.getElementById('gov-password').value;
       const errorMsg = document.getElementById('error-msg');
       
@@ -142,12 +146,12 @@
       const defaultPass = 'gov123';
 
       let govUsers = JSON.parse(localStorage.getItem('govUsers') || '[]');
-      const registeredUser = govUsers.find(u => u.email === email && u.password === pass);
+      const registeredUser = govUsers.find(u => u.email.trim().toLowerCase() === email && u.password === pass);
 
       if ((email === defaultEmail && pass === defaultPass) || registeredUser) {
         // Authenticated successfully
         localStorage.setItem('govLoggedIn', 'true');
-        window.location.href = 'gov-dashboard.html';
+        window.location.href = 'gov.html';
       } else {
         // Auth failed
         errorMsg.style.display = 'block';

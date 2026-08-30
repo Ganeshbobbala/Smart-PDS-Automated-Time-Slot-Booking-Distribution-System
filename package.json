@@ -1,4 +1,7 @@
 {
+  "scripts": {
+    "dev": "npx concurrently \".venv\\Scripts\\python.exe ml_api.py\" \"node server.js\" \"npm run dev --prefix Backend\" \"npx serve Frontend -p 8080\""
+  },
   "dependencies": {
     "@supabase/supabase-js": "^2.98.0",
     "axios": "^1.13.6",

@@ -8,6 +8,7 @@ const ASSETS = [
     './css/style.css',
     './main.js',
     './translations.js',
+    './qrcode.min.js',
     './charts.js',
     './admin.html',
     './admin-stock.html',
