@@ -1,0 +1,77 @@
+{
+  "accuracy": 0.3667,
+  "samples_total": 1500,
+  "features": [
+    "district",
+    "family_members",
+    "monthly_income",
+    "rice_quota_kg",
+    "wheat_quota_kg",
+    "sugar_quota_kg",
+    "gas_connection",
+    "status"
+  ],
+  "feature_importances": {
+    "district": 0.4399,
+    "family_members": 0.0753,
+    "monthly_income": 0.179,
+    "rice_quota_kg": 0.0753,
+    "wheat_quota_kg": 0.0916,
+    "sugar_quota_kg": 0.0885,
+    "gas_connection": 0.0503,
+    "status": 0.0
+  },
+  "districts_count": 40,
+  "target_classes": [
+    "AAY",
+    "FSC",
+    "NPHH",
+    "PHH",
+    "Rice Card"
+  ],
+  "classification_report": {
+    "AAY": {
+      "precision": 0.472,
+      "recall": 0.44029850746268656,
+      "f1-score": 0.4555984555984556,
+      "support": 134.0
+    },
+    "FSC": {
+      "precision": 0.3225806451612903,
+      "recall": 0.4,
+      "f1-score": 0.35714285714285715,
+      "support": 50.0
+    },
+    "NPHH": {
+      "precision": 0.2903225806451613,
+      "recall": 0.2571428571428571,
+      "f1-score": 0.2727272727272727,
+      "support": 35.0
+    },
+    "PHH": {
+      "precision": 0.4,
+      "recall": 0.4117647058823529,
+      "f1-score": 0.4057971014492754,
+      "support": 34.0
+    },
+    "Rice Card": {
+      "precision": 0.1702127659574468,
+      "recall": 0.1702127659574468,
+      "f1-score": 0.1702127659574468,
+      "support": 47.0
+    },
+    "accuracy": 0.36666666666666664,
+    "macro avg": {
+      "precision": 0.33102319835277966,
+      "recall": 0.3358837672890687,
+      "f1-score": 0.33229569057506153,
+      "support": 300.0
+    },
+    "weighted avg": {
+      "precision": 0.3704610752688172,
+      "recall": 0.36666666666666664,
+      "f1-score": 0.3674996396735527,
+      "support": 300.0
+    }
+  }
+}

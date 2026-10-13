@@ -1,6 +1,6 @@
 const translations = {
   en: {
-    appName: "FlowSlot: A Machine Learning and Deep Learning-Based Smart Slot Booking, Queue Management, and Crowd Monitoring System for the Public Distribution System",
+    appName: "",
     login: "Login",
     logout: "Logout",
     rationCard: "Ration Card Number",
@@ -141,10 +141,18 @@ const translations = {
     spotRegistration: "📍 Spot Registration",
     inventoryForecast: "🤖 AI Smart Order Predictor",
     antiSpoofing: "🛡️ Anti-Spoofing ACTIVE",
-
+    realTimeSlots: "Real-Time Time Slots & Availability",
+    spotsLeft: "spots left",
+    lowRush: "Low Rush",
+    modRush: "Moderate Rush",
+    highRush: "High Rush",
+    aiSuggested: "AI Suggested",
+    passed: "Passed",
+    yourSlot: "Your Booked Slot",
+    quickBook: "Book This Slot",
   },
   hi: {
-    appName: "फ्लोस्लॉट: सार्वजनिक वितरण प्रणाली के लिए मशीन लर्निंग और डीप लर्निंग-आधारित स्मार्ट स्लॉट बुकिंग, कतार प्रबंधन और भीड़ निगरानी प्रणाली",
+    appName: "",
     login: "लॉगिन",
     logout: "लॉगआउट",
     rationCard: "राशन कार्ड नंबर",
@@ -270,10 +278,18 @@ const translations = {
     spotRegistration: "📍 स्पॉट पंजीकरण",
     inventoryForecast: "🤖 AI स्मार्ट ऑर्डर भविष्यवक्ता",
     antiSpoofing: "🛡️ एंटी-स्पूफिंग सक्रिय",
-
+    realTimeSlots: "रीयल-टाइम स्लॉट उपलब्धता",
+    spotsLeft: "स्थान शेष",
+    lowRush: "कम भीड़",
+    modRush: "मध्यम भीड़",
+    highRush: "अधिक भीड़",
+    aiSuggested: "AI सुझाव",
+    passed: "समाप्त",
+    yourSlot: "आपका बुक किया गया स्लॉट",
+    quickBook: "यह स्लॉट बुक करें",
   },
   te: {
-    appName: "ఫ్లోస్లాట్: ప్రజా పంపిణీ వ్యవస్థ కోసం మెషిన్ లెర్నింగ్ మరియు డీప్ లెర్నింగ్-ఆధారిత స్మార్ట్ స్లాట్ బుకింగ్, క్యూ మేనేజ్‌మెంట్ మరియు క్రౌడ్ మానిటరింగ్ సిస్టమ్",
+    appName: "",
     login: "లాగిన్",
     logout: "లాగ్అవుట్",
     rationCard: "రేషన్ కార్డ్ నంబర్",
@@ -411,10 +427,18 @@ const translations = {
     spotRegistration: "📍 స్పాట్ రిజిస్ట్రేషన్",
     inventoryForecast: "🤖 AI స్మార్ట్ ఆర్డర్ ప్రిడిక్టర్",
     antiSpoofing: "🛡️ యాంటీ-స్పూఫింగ్ యాక్టివ్",
-
+    realTimeSlots: "రియల్-టైమ్ సమయ స్లాట్లు లభ్యత",
+    spotsLeft: "స్లాట్లు మిగిలి ఉన్నాయి",
+    lowRush: "తక్కువ రద్దీ",
+    modRush: "మధ్యస్థ రద్దీ",
+    highRush: "ఎక్కువ రద్దీ",
+    aiSuggested: "AI సూచించినది",
+    passed: "గడిచిపోయింది",
+    yourSlot: "మీరు బుక్ చేసిన స్లాట్",
+    quickBook: "ఈ స్లాట్ బుక్ చేయండి",
   },
   kn: {
-    appName: "ಫ್ಲೋಸ್ಲಾಟ್: ಸಾರ್ವಜನಿಕ ವಿತರಣಾ ವ್ಯವಸ್ಥೆಗಾಗಿ ಮಷಿನ್ ಲರ್ನಿಂಗ್ ಮತ್ತು ಡೀಪ್ ಲರ್ನಿಂಗ್-ಆಧಾರಿತ ಸ್ಮಾರ್ಟ್ ಸ್ಲಾಟ್ ಬುಕಿಂಗ್, ಕ್ಯೂ ನಿರ್ವಹಣೆ ಮತ್ತು ಜನಸಂದಣಿ ಮೇಲ್ವಿಚಾರಣಾ ವ್ಯವಸ್ಥೆ",
+    appName: "",
     login: "ಲಾಗಿನ್",
     logout: "ಲಾಗ್ ಔಟ್",
     rationCard: "ಪಡಿತರ ಚೀಟಿ ಸಂಖ್ಯೆ",
@@ -506,7 +530,7 @@ const translations = {
     active: "ಸಕ್ರಿಯ"
   },
   ta: {
-    appName: "டிஜிட்டல் ரேஷன் விநியோகம்",
+    appName: "",
     login: "உள்நுழை",
     logout: "வெளியேறு",
     rationCard: "ரேஷன் கார்டு எண்",
@@ -598,7 +622,7 @@ const translations = {
     active: "செயலில்"
   },
   mr: {
-    appName: "डिजिटल रेशन वितरण",
+    appName: "",
     login: "लॉगिन",
     logout: "लॉगआउट",
     rationCard: "रेशन कार्ड क्रमांक",
@@ -691,7 +715,7 @@ const translations = {
     active: "सक्रिय"
   },
   ml: {
-    appName: "ഡിജിറ്റൽ റേഷൻ വിതരണം",
+    appName: "",
     login: "ലോഗിൻ",
     logout: "ലോഗ് ഔട്ട്",
     rationCard: "റേഷൻ കാർഡ് നമ്പർ",

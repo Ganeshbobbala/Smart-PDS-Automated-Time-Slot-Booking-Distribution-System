@@ -1,77 +1,768 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>FlowSlot: A Machine Learning and Deep Learning-Based Smart Slot Booking, Queue Management, and Crowd Monitoring System for the Public Distribution System</title>
-    <link rel="stylesheet" href="css/style.css">
+    <title>Smart PDS – Digital Distribution Platform</title>
+    <!-- Google Fonts for Ultra-Sharp High-DPI Typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="manifest" href="manifest.json">
     <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        html, body {
+            width: 100%;
+            min-height: 100vh;
+            background-color: #0b1a30;
+            color: #182033;
+            overflow-x: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 1. ULTRA-CRISP TOP NAVY HEADER */
+        header.smart-top-header {
+            width: 100%;
+            height: 56px;
+            background-color: #0b1a30;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 clamp(1rem, 3vw, 2.5rem);
+            z-index: 100;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            position: relative;
+        }
+
+        .header-logo-group {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            text-decoration: none;
+        }
+
+        .header-logo-badge {
+            width: 36px;
+            height: 36px;
+            border-radius: 8px;
+            background: linear-gradient(135deg, #1d68ed 0%, #00a8ff 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 2px 8px rgba(0, 168, 255, 0.4);
+        }
+
+        .header-logo-badge svg {
+            width: 22px;
+            height: 22px;
+            color: #ffffff;
+        }
+
+        .header-brand-text {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .brand-name {
+            font-size: 1.15rem;
+            font-weight: 800;
+            color: #ffffff;
+            line-height: 1.2;
+            letter-spacing: -0.3px;
+        }
+
+        .brand-subtitle {
+            font-size: 0.72rem;
+            font-weight: 500;
+            color: #94a3b8;
+            letter-spacing: 0.2px;
+        }
+
+        .header-lang-wrapper {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .lang-label {
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: #cbd5e1;
+        }
+
+        .lang-dropdown-select {
+            background-color: #16243d;
+            color: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            border-radius: 6px;
+            padding: 5px 10px;
+            font-size: 0.82rem;
+            font-weight: 600;
+            cursor: pointer;
+            outline: none;
+            transition: border-color 0.2s, background-color 0.2s;
+        }
+
+        .lang-dropdown-select:hover {
+            border-color: #00a8ff;
+            background-color: #1e3152;
+        }
+
+        .lang-dropdown-select option {
+            background-color: #0b1a30;
+            color: #ffffff;
+        }
+
+        /* 2. VIBRANT AMBER LIVE NEWS TICKER (SOLID OPAQUE BAR - ZERO GHOST TEXT) */
+        .smart-live-news-bar {
+            width: 100%;
+            height: 34px;
+            background: linear-gradient(90deg, #f59e0b 0%, #eab308 50%, #f59e0b 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            z-index: 90;
+            overflow: hidden;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+        }
+
+        .ticker-content-flex {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            color: #ffffff;
+            font-size: 0.86rem;
+            font-weight: 700;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+            white-space: nowrap;
+        }
+
+        .ticker-live-indicator {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            background: rgba(0, 0, 0, 0.2);
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+        }
+
+        .pulsing-red-circle {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: #ef4444;
+            box-shadow: 0 0 6px #ef4444;
+            animation: pulse-dot 1.5s infinite;
+        }
+
+        @keyframes pulse-dot {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.35); opacity: 0.6; }
+        }
+
+        /* 3. HERO SCENIC STAGE WITH PRISTINE HD LANDSCAPE */
+        main.smart-hero-stage {
+            flex: 1;
+            position: relative;
+            width: 100%;
+            min-height: calc(100vh - 90px);
+            background: #0b1a30 url('images/pds-pure-landscape.jpg') center top / cover no-repeat;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            align-items: center;
+            padding: clamp(1rem, 2.5vw, 2.5rem) 1.5rem 1.5rem;
+            overflow: hidden;
+        }
+
+        /* CENTER BRAND & ACTIONS */
+        .hero-center-content {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            margin-top: clamp(0.5rem, 1.5vw, 2rem);
+            z-index: 10;
+        }
+
+        .hero-welcome-heading {
+            font-size: clamp(1.5rem, 2.4vw, 2.4rem);
+            font-weight: 800;
+            color: #0f172a;
+            line-height: 1.1;
+            letter-spacing: -0.5px;
+            text-shadow: 0 1px 2px rgba(255, 255, 255, 0.7);
+        }
+
+        .hero-brand-name {
+            font-size: clamp(2.6rem, 4.5vw, 4.6rem);
+            font-weight: 900;
+            font-style: italic;
+            background: linear-gradient(135deg, #3b82f6 0%, #6366f1 50%, #1d68ed 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            line-height: 1.1;
+            margin: 0.2rem 0 0.5rem;
+            filter: drop-shadow(0 2px 8px rgba(37, 99, 235, 0.3));
+        }
+
+        .hero-tagline-text {
+            font-size: clamp(0.85rem, 1.1vw, 1.1rem);
+            font-weight: 600;
+            color: #334155;
+            letter-spacing: 0.6px;
+            margin-bottom: clamp(1rem, 2vw, 2rem);
+            text-shadow: 0 1px 2px rgba(255, 255, 255, 0.6);
+        }
+
+        /* 3 HIGH-RESOLUTION PILL BUTTONS */
+        .hero-buttons-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: clamp(0.6rem, 1.2vw, 1.2rem);
+            flex-wrap: wrap;
+        }
+
+        .hero-action-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            padding: clamp(9px, 0.8vw, 12px) clamp(20px, 1.8vw, 32px);
+            border-radius: 50px;
+            color: #ffffff;
+            text-decoration: none;
+            font-weight: 700;
+            font-size: clamp(0.88rem, 1vw, 1.05rem);
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+            transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, filter 0.2s ease;
+            border: none;
+            cursor: pointer;
+            user-select: none;
+            white-space: nowrap;
+        }
+
+        .hero-action-pill svg {
+            width: 19px;
+            height: 19px;
+            flex-shrink: 0;
+        }
+
+        .hero-action-pill:hover {
+            transform: translateY(-3px) scale(1.03);
+            filter: brightness(1.12);
+        }
+
+        .hero-action-pill:active {
+            transform: translateY(1px) scale(0.98);
+        }
+
+        /* Button Colors */
+        .btn-customer-portal {
+            background: linear-gradient(135deg, #1d68ed 0%, #1656c7 100%);
+            box-shadow: 0 6px 20px rgba(29, 104, 237, 0.45);
+        }
+        .btn-customer-portal:hover {
+            box-shadow: 0 10px 28px rgba(29, 104, 237, 0.65);
+        }
+
+        .btn-admin-portal {
+            background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+            box-shadow: 0 6px 20px rgba(245, 158, 11, 0.45);
+        }
+        .btn-admin-portal:hover {
+            box-shadow: 0 10px 28px rgba(245, 158, 11, 0.65);
+        }
+
+        .btn-gov-portal {
+            background: linear-gradient(135deg, #00b894 0%, #00936f 100%);
+            box-shadow: 0 6px 20px rgba(0, 184, 148, 0.45);
+        }
+        .btn-gov-portal:hover {
+            box-shadow: 0 10px 28px rgba(0, 184, 148, 0.65);
+        }
+
+        /* 4. PIXEL-PERFECT FLOATING CONTACT US CARD */
+        .hero-bottom-contact-card {
+            background: #ffffff;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.04);
+            border: 1px solid rgba(226, 232, 240, 0.9);
+            padding: 12px clamp(20px, 3vw, 36px) 14px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            width: min(840px, 94%);
+            margin: 1.5rem auto 1rem;
+            z-index: 10;
+            backdrop-filter: blur(10px);
+        }
+
+        .contact-heading-text {
+            font-size: 0.95rem;
+            font-weight: 800;
+            color: #0f172a;
+            letter-spacing: 0.3px;
+            text-align: center;
+        }
+
+        .contact-items-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            width: 100%;
+            gap: 10px;
+        }
+
+        .contact-divider {
+            width: 1px;
+            height: 36px;
+            background-color: #e2e8f0;
+            flex-shrink: 0;
+        }
+
+        .contact-entry-link {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            text-decoration: none;
+            color: inherit;
+            padding: 6px 10px;
+            border-radius: 12px;
+            transition: all 0.2s ease;
+            flex: 1;
+            min-width: 0;
+        }
+
+        .contact-entry-link:hover {
+            background-color: #f8fafc;
+            transform: translateY(-1px);
+        }
+
+        .contact-circle-icon {
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .contact-circle-icon svg {
+            width: 18px;
+            height: 18px;
+        }
+
+        .circle-phone { background: #fee2e2; color: #ef4444; }
+        .circle-email { background: #dbeafe; color: #2563eb; }
+        .circle-office { background: #ccfbf1; color: #0d9488; }
+
+        .contact-details-col {
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            min-width: 0;
+        }
+
+        .contact-field-label {
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: #1e293b;
+            line-height: 1.2;
+        }
+
+        .contact-field-value {
+            font-size: 0.84rem;
+            font-weight: 500;
+            color: #475569;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            line-height: 1.2;
+            margin-top: 2px;
+        }
+
+        @media (max-width: 680px) {
+            .contact-items-row {
+                flex-direction: column;
+                gap: 8px;
+            }
+            .contact-divider {
+                display: none;
+            }
+            .contact-entry-link {
+                width: 100%;
+            }
+        }
+
+        /* 5. AI CHATBOT LAUNCHER (BOTTOM RIGHT) */
+        .hero-floating-chatbot {
+            position: absolute;
+            bottom: clamp(1rem, 2vw, 2rem);
+            right: clamp(1rem, 3vw, 3rem);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            z-index: 25;
+        }
+
+        .chatbot-speech-bubble {
+            background: #ffffff;
+            color: #1e293b;
+            font-size: 0.8rem;
+            font-weight: 700;
+            padding: 6px 14px;
+            border-radius: 20px;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+            white-space: nowrap;
+            position: relative;
+        }
+
+        .chatbot-speech-bubble::after {
+            content: '';
+            position: absolute;
+            bottom: -5px;
+            left: 50%;
+            transform: translateX(-50%);
+            border-width: 5px 5px 0 5px;
+            border-style: solid;
+            border-color: #ffffff transparent transparent transparent;
+        }
+
+        .chatbot-orb-btn {
+            width: 58px;
+            height: 58px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #7c3aed 0%, #4f46e5 100%);
+            border: 3px solid #ffffff;
+            box-shadow: 0 0 20px rgba(124, 58, 237, 0.65), 0 6px 16px rgba(0, 0, 0, 0.3);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 1.6rem;
+            transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s ease;
+            outline: none;
+        }
+
+        .chatbot-orb-btn:hover {
+            transform: scale(1.12);
+            box-shadow: 0 0 28px rgba(124, 58, 237, 0.9), 0 8px 24px rgba(0, 0, 0, 0.35);
+        }
+
+        /* 6. AI CHATBOT FLYOUT WINDOW */
+        #ai-chatbot {
+            position: fixed;
+            bottom: 30px;
+            right: 30px;
+            width: 350px;
+            height: 480px;
+            background: #ffffff;
+            color: #182033;
+            border-radius: 20px;
+            box-shadow: 0 20px 48px rgba(0, 0, 0, 0.35);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            z-index: 10001;
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease;
+        }
+
+        .chatbot-collapsed {
+            transform: scale(0.7) translateY(40px);
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .chatbot-header {
+            background: #0b1a30;
+            color: white;
+            padding: 16px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-weight: 700;
+            font-size: 1rem;
+        }
+
+        .chatbot-header button {
+            background: none;
+            border: none;
+            color: white;
+            cursor: pointer;
+            font-size: 1.25rem;
+            line-height: 1;
+        }
+
+        .chatbot-body {
+            flex: 1;
+            padding: 16px;
+            overflow-y: auto;
+            background: #f8fafc;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .chatbot-body .msg {
+            padding: 11px 15px;
+            border-radius: 14px;
+            max-width: 84%;
+            font-size: 0.92rem;
+            line-height: 1.45;
+        }
+
+        .chatbot-body .bot {
+            background: #e2e8f0;
+            color: #1e293b;
+            align-self: flex-start;
+        }
+
+        .chatbot-body .user {
+            background: #1d68ed;
+            color: white;
+            align-self: flex-end;
+        }
+
+        .chatbot-input {
+            padding: 14px 16px;
+            display: flex;
+            gap: 8px;
+            border-top: 1px solid #edf2f7;
+            background: #ffffff;
+        }
+
+        .chatbot-input input {
+            flex: 1;
+            border: 1px solid #cbd5e0;
+            padding: 9px 14px;
+            border-radius: 20px;
+            outline: none;
+            font-size: 0.9rem;
+        }
+
+        .chatbot-input input:focus {
+            border-color: #1d68ed;
+        }
+
+        .chatbot-input button {
+            background: #1d68ed;
+            color: white;
+            border: none;
+            padding: 9px 18px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.9rem;
+        }
+
+        /* MOBILE RESPONSIVENESS */
+        @media (max-width: 768px) {
+            header.smart-top-header {
+                height: auto;
+                padding: 10px 15px;
+                flex-wrap: wrap;
+                gap: 8px;
+            }
+            main.smart-hero-stage {
+                min-height: auto;
+                padding: 1.5rem 1rem;
+            }
+            .hero-buttons-container {
+                flex-direction: column;
+                width: 100%;
+                gap: 10px;
+            }
+            .hero-action-pill {
+                width: 100%;
+                justify-content: center;
+                font-size: 1rem;
+                padding: 12px;
+            }
+            .contact-items-row {
+                grid-template-columns: 1fr;
+                gap: 10px;
+            }
+            .hero-floating-chatbot {
+                position: fixed;
+                bottom: 20px;
+                right: 20px;
+            }
+        }
+    </style>
 </head>
 
 <body>
-    <header>
-        <div class="logo" data-i18n="appName">FlowSlot: A Machine Learning and Deep Learning-Based Smart Slot Booking, Queue Management, and Crowd Monitoring System for the Public Distribution System</div>
-        <div class="language-switcher">
-            <label for="language-select" data-i18n="languageLabel">Language:</label>
-            <select id="language-select" onchange="setLanguage(this.value)">
+
+    <!-- 1. ULTRA-CRISP TOP NAVY HEADER -->
+    <header class="smart-top-header">
+        <div class="header-logo-group">
+            <div class="header-logo-badge">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+                    <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+                    <line x1="12" y1="22.08" x2="12" y2="12"></line>
+                </svg>
+            </div>
+            <div class="header-brand-text">
+                <span class="brand-name">Smart PDS</span>
+                <span class="brand-subtitle">Digital Distribution Platform</span>
+            </div>
+        </div>
+
+        <div class="header-lang-wrapper">
+            <span class="lang-label">Language:</span>
+            <select id="language-select" class="lang-dropdown-select" onchange="setLanguage(this.value)" aria-label="Select Language">
                 <option value="en">English</option>
-                <option value="hi">हिन्दी</option>
-                <option value="te">తెలుగు</option>
-                <option value="kn">ಕನ್ನಡ</option>
-                <option value="ta">தமிழ்</option>
-                <option value="mr">मराठी</option>
-                <option value="ml">മലയാളം</option>
+                <option value="hi">&#2361;&#2367;&#2344;&#2381;&#2342;&#2368;</option>
+                <option value="te">&#3108;&#3142;&#3122;&#3137;&#3095;&#3137;</option>
+                <option value="kn">&#3221;&#3240;&#3277;&#3240;&#3233;</option>
+                <option value="ta">&#2980;&#2990;&#3007;&#2996;&#3021;</option>
+                <option value="mr">&#2350;&#2352;&#2366;&#2336;&#2368;</option>
+                <option value="ml">&#3374;&#3378;&#3343;&#3390;&#3331;&#3330;</option>
             </select>
         </div>
     </header>
 
-    <div id="news-ticker"
-        style="background:#f39c12; color:white; padding:10px; text-align:center; font-weight:bold; font-size:0.9rem;">
-        LIVE NEWS: Welcome to Smart PDS: Automated Time-Slot Booking & Distribution System
+    <!-- 2. VIBRANT AMBER LIVE NEWS TICKER (SOLID OPAQUE BAR - ZERO GHOST TEXT) -->
+    <div class="smart-live-news-bar">
+        <div class="ticker-content-flex">
+            <span class="ticker-live-indicator">
+                <span class="pulsing-red-circle"></span> LIVE
+            </span>
+            <span id="news-ticker">LIVE NEWS: New distribution batch arriving tomorrow for Rice and Wheat.</span>
+        </div>
     </div>
 
-    <div class="container">
-        <div class="video-demo">
-            <h2 data-i18n="welcome">Welcome</h2>
-        </div>
-        <div style="text-align: center; margin-top: 30px;">
-            <h3 style="margin-bottom: 20px;" data-i18n="chooseLoginType">Choose Login Type</h3>
-            <div class="btn-group">
-                <a href="customer-login.html" class="btn btn-customer" data-i18n="customerLogin">Customer Login</a>
-                <a href="admin-login.html" class="btn btn-admin" data-i18n="adminLogin">Admin Login</a>
-                <a href="gov-login.html" class="btn" style="background:#10b981; color:white; border:none; border-radius: 8px; padding: 10px 20px;">🏛️ Gov Portal</a>
+    <!-- 3. HERO SCENIC STAGE WITH PRISTINE HD LANDSCAPE & VECTOR TYPOGRAPHY -->
+    <main class="smart-hero-stage">
+        
+        <!-- CENTER BRAND HERO & 3 CRISP BUTTONS -->
+        <div class="hero-center-content">
+            <h1 class="hero-welcome-heading">Welcome to</h1>
+            <h2 class="hero-brand-name">Smart PDS</h2>
+            <p class="hero-tagline-text">Digital &bull; Transparent &bull; Accessible</p>
+
+            <div class="hero-buttons-container">
+                <!-- Customer Login -->
+                <a href="customer-login.html" class="hero-action-pill btn-customer-portal" aria-label="Customer Login">
+                    <svg viewBox="0 0 20 20" fill="currentColor">
+                        <path d="M9 6a3 3 0 11-6 0 3 3 0 016 0zM17 6a3 3 0 11-6 0 3 3 0 016 0zM12.93 17c.046-.327.07-.66.07-1a6.97 6.97 0 00-1.5-4.33A5 5 0 0119 16v1h-6.07zM6 11a5 5 0 015 5v1H1v-1a5 5 0 015-5z" />
+                    </svg>
+                    <span data-i18n="customerLogin">Customer Login</span>
+                </a>
+
+                <!-- Admin Login -->
+                <a href="admin-login.html" class="hero-action-pill btn-admin-portal" aria-label="Admin Login">
+                    <svg viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z" clip-rule="evenodd" />
+                    </svg>
+                    <span data-i18n="adminLogin">Admin Login</span>
+                </a>
+
+                <!-- Gov Portal -->
+                <a href="gov-login.html" class="hero-action-pill btn-gov-portal" aria-label="Government Portal">
+                    <svg viewBox="0 0 20 20" fill="currentColor">
+                        <path d="M10.707 2.293a1 1 0 00-1.414 0l-7 7a1 1 0 001.414 1.414L4 10.414V17a1 1 0 001 1h2a1 1 0 001-1v-2a1 1 0 011-1h2a1 1 0 011 1v2a1 1 0 001 1h2a1 1 0 001-1v-6.586l.293.293a1 1 0 001.414-1.414l-7-7z" />
+                    </svg>
+                    <span data-i18n="govLogin">Gov Portal</span>
+                </a>
             </div>
         </div>
-        <div class="contact-section card glass-card" style="margin-top: 40px; text-align: center;">
-            <h3 data-i18n="contactUs">Contact Us</h3>
-            <p data-i18n="phoneText">📞 Phone: +91 99887 76655</p>
-            <p data-i18n="emailText">📧 Email: support@digitalration.gov.in</p>
-            <p data-i18n="officeText">📍 Office: Food & Civil Supplies Dept, Hyderabad</p>
-        </div>
-    </div>
 
-    <!-- AI Chatbot Widget -->
-    <div id="ai-chatbot" class="chatbot-collapsed">
+        <!-- 4. PIXEL-PERFECT FLOATING CONTACT US CARD -->
+        <div class="hero-bottom-contact-card">
+            <span class="contact-heading-text" data-i18n="contactUs">Contact Us</span>
+            <div class="contact-items-row">
+                <!-- Phone -->
+                <a href="tel:9988776655" class="contact-entry-link">
+                    <div class="contact-circle-icon circle-phone">
+                        <svg viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M6.62 10.79a15.053 15.053 0 006.59 6.59l2.2-2.2a1 1 0 011.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 011 1V20a1 1 0 01-1 1A17 17 0 013 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.45.57 3.57a1 1 0 01-.25 1.02l-2.2 2.2z"/>
+                        </svg>
+                    </div>
+                    <div class="contact-details-col">
+                        <span class="contact-field-label">Phone</span>
+                        <span class="contact-field-value">+91 99887 76655</span>
+                    </div>
+                </a>
+
+                <!-- Vertical Divider -->
+                <div class="contact-divider"></div>
+
+                <!-- Email -->
+                <a href="mailto:supportpds@gmail.com" class="contact-entry-link">
+                    <div class="contact-circle-icon circle-email">
+                        <svg viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/>
+                        </svg>
+                    </div>
+                    <div class="contact-details-col">
+                        <span class="contact-field-label">Email</span>
+                        <span class="contact-field-value">supportpds@gmail.com</span>
+                    </div>
+                </a>
+
+                <!-- Vertical Divider -->
+                <div class="contact-divider"></div>
+
+                <!-- Office -->
+                <div class="contact-entry-link" onclick="alert('Food & Civil Supplies Dept, Hyderabad\nHelpline: +91 99887 76655')" style="cursor: pointer;">
+                    <div class="contact-circle-icon circle-office">
+                        <svg viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
+                        </svg>
+                    </div>
+                    <div class="contact-details-col">
+                        <span class="contact-field-label">Office</span>
+                        <span class="contact-field-value">Food &amp; Civil Supplies Dept, Hyderabad</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 5. FLOATING AI ASSISTANT BUTTON -->
+        <div class="hero-floating-chatbot">
+            <div class="chatbot-speech-bubble">Hi! How can I help you?</div>
+            <button class="chatbot-orb-btn" onclick="toggleChatbot()" aria-label="Open AI Assistant" title="AI Assistant">🤖</button>
+        </div>
+
+    </main>
+
+    <!-- 6. AI CHATBOT FLYOUT WINDOW -->
+    <div id="ai-chatbot" class="chatbot-collapsed" role="dialog" aria-label="AI Chatbot Assistant">
         <div class="chatbot-header">
             <span>🤖 Ration AI Assistant</span>
-            <button onclick="toggleChatbot()">✖</button>
+            <button onclick="toggleChatbot()" aria-label="Close Chatbot">✖</button>
         </div>
         <div id="chatbot-messages" class="chatbot-body">
-            <div class="msg bot">Hello! I am your AI assistant. How can I help you today?</div>
+            <div class="msg bot">Hello! I am your Smart PDS AI assistant. How can I help you today?</div>
         </div>
         <div class="chatbot-input">
-            <input type="text" id="chat-input" placeholder="Ask a question...">
+            <input type="text" id="chat-input" placeholder="Ask a question..." aria-label="Type message" onkeydown="if(event.key==='Enter') sendChatMessage()">
             <button onclick="sendChatMessage()">Send</button>
         </div>
     </div>
-    <div id="chatbot-launcher" onclick="toggleChatbot()">
-        🤖
-    </div>
 
-    <script src="translations.js"></script>
-    <script src="main.js"></script>
+    <!-- Application Core Scripts -->
+    <script src="translations.js?v=clear_final_v6"></script>
+    <script src="main.js?v=clear_final_v6"></script>
 </body>
-
 </html>

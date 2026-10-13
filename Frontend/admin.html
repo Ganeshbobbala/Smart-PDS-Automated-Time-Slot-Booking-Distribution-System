@@ -18,18 +18,16 @@
 </head>
 
 <body>
-  <header>
+  <header style="box-sizing: border-box; width: 100%;">
     <div class="logo" data-i18n="appName">Smart PDS: Automated Time-Slot Booking & Distribution System</div>
-    <div class="header-nav">
-      <span id="user-name" style="margin-right: 15px; font-weight: 600; opacity: 0.9;"></span>
+    <div class="header-nav" style="display: flex; align-items: center; gap: 12px;">
+      <button class="notification-toggle-btn" onclick="toggleNotifications()" title="Notifications" aria-label="Notifications" style="position: relative; top: auto; right: auto; width: 38px; height: 38px; font-size: 1.1rem; box-shadow: none; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2); border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center;">
+        🔔 <span class="notification-badge" id="notif-count" style="top: -4px; right: -4px;">0</span>
+      </button>
+      <span id="user-name" style="font-weight: 600; opacity: 0.9;"></span>
       <button id="logout-btn" class="btn-logout" data-i18n="logout">Logout</button>
     </div>
   </header>
-
-  <!-- Notification Hub -->
-  <button class="notification-toggle-btn" onclick="toggleNotifications()">
-    🔔 <span class="notification-badge" id="notif-count">0</span>
-  </button>
 
   <aside class="notification-hub" id="notification-hub">
     <div class="notification-header">
@@ -70,8 +68,101 @@
     <div class="admin-grid">
       <!-- Main Dashboard Side (Left) -->
       <div class="admin-main">
+        
+        <!-- Real-Time Operational Process Flowchart -->
+        <div class="card glass-card animate-fade-in-up" id="admin-flowchart-card" style="margin-bottom: 2rem; border-top: 4px solid var(--primary); background: #ffffff; padding: 1.5rem; box-shadow: 0 10px 25px -5px rgba(79, 70, 229, 0.08);">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 1.25rem;">
+            <div>
+              <h3 style="margin: 0; font-size: 1.25rem; font-weight: 800; color: #1e293b; display: flex; align-items: center; gap: 10px;">
+                🔄 Real-Time Distribution Workflow
+                <span class="live-pulse-badge" style="background: #10b981; color: white; font-size: 0.7rem; padding: 3px 10px; border-radius: 20px; font-weight: 700; letter-spacing: 0.5px;">● LIVE PROCESS</span>
+              </h3>
+              <p style="margin: 4px 0 0 0; font-size: 0.85rem; color: #64748b;">
+                End-to-end beneficiary lifecycle tracking with live stage counters
+              </p>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span id="flowchart-sync-indicator" style="font-size: 0.75rem; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; padding: 4px 10px; border-radius: 20px; font-weight: 600;">
+                ⚡ WebSocket Synced
+              </span>
+            </div>
+          </div>
+
+          <!-- Flowchart Stages Pipeline Grid -->
+          <div class="flowchart-container" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; position: relative;">
+            
+            <!-- Step 1: Slot Booked -->
+            <div class="flow-step" id="flow-step-1" style="background: #f8fafc; border: 2px solid #cbd5e1; border-radius: 12px; padding: 14px; position: relative; transition: all 0.2s ease;">
+              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+                <span style="font-size: 0.75rem; font-weight: 800; color: #4f46e5; text-transform: uppercase;">Step 1</span>
+                <span class="flow-badge" id="flow-count-booked" style="background: #e0e7ff; color: #3730a3; font-weight: 800; font-size: 0.85rem; padding: 2px 8px; border-radius: 12px;">0</span>
+              </div>
+              <div style="font-weight: 700; font-size: 0.95rem; color: #1e293b; display: flex; align-items: center; gap: 6px;">
+                📅 Slot Booked
+              </div>
+              <p style="margin: 6px 0 0 0; font-size: 0.75rem; color: #64748b;">Active slot bookings for today</p>
+              <div class="flow-arrow" style="position: absolute; right: -12px; top: 50%; transform: translateY(-50%); z-index: 5; background: white; border: 1px solid #cbd5e1; border-radius: 50%; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; color: #64748b;">➔</div>
+            </div>
+
+            <!-- Step 2: Biometric / QR Verified -->
+            <div class="flow-step" id="flow-step-2" style="background: #f8fafc; border: 2px solid #cbd5e1; border-radius: 12px; padding: 14px; position: relative; transition: all 0.2s ease;">
+              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+                <span style="font-size: 0.75rem; font-weight: 800; color: #0284c7; text-transform: uppercase;">Step 2</span>
+                <span class="flow-badge" id="flow-count-verified" style="background: #e0f2fe; color: #0369a1; font-weight: 800; font-size: 0.85rem; padding: 2px 8px; border-radius: 12px;">0</span>
+              </div>
+              <div style="font-weight: 700; font-size: 0.95rem; color: #1e293b; display: flex; align-items: center; gap: 6px;">
+                🔍 QR / Face Verified
+              </div>
+              <p style="margin: 6px 0 0 0; font-size: 0.75rem; color: #64748b;">Identity checked at counter</p>
+              <div class="flow-arrow" style="position: absolute; right: -12px; top: 50%; transform: translateY(-50%); z-index: 5; background: white; border: 1px solid #cbd5e1; border-radius: 50%; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; color: #64748b;">➔</div>
+            </div>
+
+            <!-- Step 3: Serving at Counter -->
+            <div class="flow-step" id="flow-step-3" style="background: #f8fafc; border: 2px solid #cbd5e1; border-radius: 12px; padding: 14px; position: relative; transition: all 0.2s ease;">
+              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+                <span style="font-size: 0.75rem; font-weight: 800; color: #d97706; text-transform: uppercase;">Step 3</span>
+                <span class="flow-badge" id="flow-count-serving" style="background: #fef3c7; color: #b45309; font-weight: 800; font-size: 0.85rem; padding: 2px 8px; border-radius: 12px;">#10</span>
+              </div>
+              <div style="font-weight: 700; font-size: 0.95rem; color: #1e293b; display: flex; align-items: center; gap: 6px;">
+                🎫 Token Calling
+              </div>
+              <p style="margin: 6px 0 0 0; font-size: 0.75rem; color: #64748b;">Now calling token to counter</p>
+              <div class="flow-arrow" style="position: absolute; right: -12px; top: 50%; transform: translateY(-50%); z-index: 5; background: white; border: 1px solid #cbd5e1; border-radius: 50%; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; color: #64748b;">➔</div>
+            </div>
+
+            <!-- Step 4: Distributed & Quota Deducted -->
+            <div class="flow-step" id="flow-step-4" style="background: #f8fafc; border: 2px solid #cbd5e1; border-radius: 12px; padding: 14px; position: relative; transition: all 0.2s ease;">
+              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+                <span style="font-size: 0.75rem; font-weight: 800; color: #16a34a; text-transform: uppercase;">Step 4</span>
+                <span class="flow-badge" id="flow-count-collected" style="background: #dcfce7; color: #15803d; font-weight: 800; font-size: 0.85rem; padding: 2px 8px; border-radius: 12px;">0</span>
+              </div>
+              <div style="font-weight: 700; font-size: 0.95rem; color: #1e293b; display: flex; align-items: center; gap: 6px;">
+                ⚖️ Rations Distributed
+              </div>
+              <p style="margin: 6px 0 0 0; font-size: 0.75rem; color: #64748b;">Collected & verified today</p>
+              <div class="flow-arrow" style="position: absolute; right: -12px; top: 50%; transform: translateY(-50%); z-index: 5; background: white; border: 1px solid #cbd5e1; border-radius: 50%; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; color: #64748b;">➔</div>
+            </div>
+
+            <!-- Step 5: Real-Time Stock Sync -->
+            <div class="flow-step" id="flow-step-5" style="background: #f8fafc; border: 2px solid #cbd5e1; border-radius: 12px; padding: 14px; position: relative; transition: all 0.2s ease;">
+              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+                <span style="font-size: 0.75rem; font-weight: 800; color: #7c3aed; text-transform: uppercase;">Step 5</span>
+                <span class="flow-badge" id="flow-count-stock" style="background: #ede9fe; color: #6d28d9; font-weight: 800; font-size: 0.85rem; padding: 2px 8px; border-radius: 12px;">Normal</span>
+              </div>
+              <div style="font-weight: 700; font-size: 0.95rem; color: #1e293b; display: flex; align-items: center; gap: 6px;">
+                📦 Inventory Deducted
+              </div>
+              <p style="margin: 6px 0 0 0; font-size: 0.75rem; color: #64748b;">Shop stock adjusted live</p>
+            </div>
+
+          </div>
+        </div>
+
         <div class="section-header" style="display: flex; justify-content: space-between; align-items: center;">
-          <h2 style="font-weight: 800; color: #1e293b; font-size: 1.75rem;">📊 Distribution Analytics</h2>
+          <h2 style="font-weight: 800; color: #1e293b; font-size: 1.75rem; display: flex; align-items: center; gap: 10px;">
+            📊 Live Distribution Analytics
+            <span class="live-pulse-badge" style="background: #3b82f6; color: white; font-size: 0.65rem; padding: 2px 8px; border-radius: 12px; font-weight: 700;">REAL-TIME DATA</span>
+          </h2>
         </div>
 
         <div class="stats-cards" style="grid-template-columns: 1fr 1fr; margin-bottom: 0;">
@@ -94,27 +185,6 @@
           <h3 style="margin-bottom: 1.5rem;" data-i18n="demandForecast">📅 Demand Forecast Distribution (Monthly)</h3>
           <div style="flex: 1; position: relative; display: flex; justify-content: center; align-items: center;">
             <canvas id="monthly-pie-chart"></canvas>
-          </div>
-        </div>
-
-        <!-- AI Smart Order Predictor -->
-        <div class="card"
-          style="background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%); border: 1px solid #cbd5e0;">
-          <h3 style="color: #4f46e5; margin-bottom: 1rem;"><span data-i18n="inventoryForecast">🤖 AI Smart Order
-              Predictor</span> <span class="badge"
-              style="background: #e0e7ff; color: #4338ca; font-size: 0.6rem;">Experimental</span></h3>
-          <p style="font-size: 0.85rem; color: #64748b; margin-bottom: 1.5rem;">Based on previous consumption patterns
-            and crowd trends, we suggest ordering the following for <strong>NEXT MONTH</strong>:</p>
-
-          <div id="forecast-grid"
-            style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 15px;">
-            <!-- Will be populated by JS -->
-          </div>
-
-          <div
-            style="margin-top: 1.5rem; padding: 12px; background: rgba(79, 70, 229, 0.05); border-radius: 8px; border-left: 4px solid var(--primary);">
-            <p style="font-size: 0.75rem; color: #4338ca; margin: 0;"><strong>💡 AI Insight:</strong> Distribution peaks
-              on weekends. Consider stocking up 20% extra Rice by the 25th of this month to avoid shortages.</p>
           </div>
         </div>
 
@@ -197,11 +267,14 @@
             style="color: #818cf8; margin-bottom: 1rem; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 0.5rem;">
             ⚡ Quick Actions</h3>
           <div class="actions-grid">
+            <button class="btn" style="background: #10b981; color: white; font-weight: 700; grid-column: span 2; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);" onclick="sendAllTodayReminders()">
+              🔔 Send Slot Reminders (Today: <span id="reminder-today-count" style="background: white; color: #065f46; border-radius: 10px; padding: 1px 7px; font-size: 0.8rem; font-weight: 800;">0</span>)
+            </button>
             <button class="btn" style="background: var(--accent);" onclick="openSpotRegistrationModal()"
               data-i18n="spotRegistration">📍 Spot Registration</button>
             <button class="btn" style="background: var(--success);" onclick="adminScanQRCode()" data-i18n="scan">⚡ Scan
               QR Code</button>
-            <button class="btn" style="background: #10b981;" onclick="adminExportExcel()" data-i18n="excelBtn">📊 Export
+            <button class="btn" style="background: #0284c7;" onclick="adminExportExcel()" data-i18n="excelBtn">📊 Export
               Excel</button>
             <button class="btn" style="background: #f59e0b;" onclick="window.location.href='admin-stock.html'"
               data-i18n="manageStock">📦 Stock Management</button>
@@ -210,33 +283,64 @@
           </div>
         </div>
 
-        <!-- Live Crowd Monitor Card -->
-        <div class="card animate-fade-in-up animate-delay-3" style="background: #1e293b; color: white; border: none; margin-top: 1.5rem;">
-          <h3 style="color: #818cf8; margin-bottom: 1rem; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 0.5rem; display: flex; align-items: center; gap: 8px;">
-            👥 Live Crowd Monitor
-          </h3>
-          <div style="background: rgba(0,0,0,0.2); padding: 15px; border-radius: 8px; text-align: center;">
-            <div style="font-size: 0.8rem; text-transform: uppercase; color: #818cf8; font-weight: bold; letter-spacing: 1px; margin-bottom: 8px;">AI Crowd Detection Feed</div>
+        <!-- Live Crowd Monitor Card (Curved High-Tech Widescreen Monitor) -->
+        <div class="card animate-fade-in-up animate-delay-3" style="background: #1e293b; color: white; border: none; margin-top: 1.5rem; border-radius: 24px; box-shadow: 0 12px 30px -5px rgba(0,0,0,0.35); overflow: hidden;">
+          <div style="border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 0.75rem; margin-bottom: 1rem; display: flex; align-items: center; justify-content: space-between;">
+            <h3 style="color: #818cf8; margin: 0; display: flex; align-items: center; gap: 8px; font-size: 1.15rem; font-weight: 800;">
+              👥 Live Crowd Monitor
+            </h3>
+            <button id="btn-cctv-size" onclick="toggleCCTVSize()" style="background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); color: #cbd5e1; font-size: 0.75rem; padding: 5px 14px; border-radius: 50px; cursor: pointer; display: flex; align-items: center; gap: 5px; transition: all 0.2s;">
+              <span id="cctv-size-icon">⛶</span> <span id="cctv-size-label">Enlarge</span>
+            </button>
+          </div>
+          
+          <div style="background: rgba(0,0,0,0.25); padding: 14px; border-radius: 20px; text-align: center;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+              <span style="font-size: 0.78rem; text-transform: uppercase; color: #818cf8; font-weight: 800; letter-spacing: 0.8px;">AI Crowd Detection Feed</span>
+              <span style="font-size: 0.7rem; color: #10b981; font-weight: 700; background: rgba(16,185,129,0.15); padding: 3px 12px; border-radius: 50px; border: 1px solid rgba(16,185,129,0.35); display: inline-flex; align-items: center; gap: 5px;">
+                <span style="width: 6px; height: 6px; background: #10b981; border-radius: 50%; display: inline-block; animation: blinker 1.5s infinite;"></span>
+                LIVE REAL-TIME
+              </span>
+            </div>
             
-            <!-- Mock CCTV Feed Container with Live Video -->
-            <div id="cctv-feed-container" style="position: relative; width: 100%; height: 160px; background: #0f172a; border: 2px solid #334155; border-radius: 8px; overflow: hidden; margin-bottom: 15px; box-shadow: inset 0 0 20px rgba(0,0,0,0.8);">
+            <!-- Curved Widescreen 16:9 Monitor Bezel -->
+            <div id="cctv-feed-container" style="position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 185px; max-height: 230px; background: #070d19; border: 2px solid rgba(99, 102, 241, 0.4); border-radius: 22px; overflow: hidden; margin-bottom: 15px; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.6), inset 0 0 25px rgba(0,0,0,0.85); transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);">
               <!-- Live Video Stream -->
-              <video id="cctv-video" autoplay playsinline muted style="position: absolute; top:0; left:0; width:100%; height:100%; object-fit: cover; z-index: 2; display: block; transform: scaleX(-1);"></video>
+              <video id="cctv-video" autoplay playsinline muted style="position: absolute; top:0; left:0; width:100%; height:100%; object-fit: cover; z-index: 2; display: block; transform: scaleX(-1); border-radius: 20px;"></video>
               
-              <!-- Blinking REC Indicator -->
-              <div style="position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 5px; z-index: 5; font-family: monospace; font-size: 0.65rem; color: #ef4444; font-weight: bold; background: rgba(15,23,42,0.6); padding: 2px 6px; border-radius: 4px; backdrop-filter: blur(2px);">
-                <span style="width: 8px; height: 8px; background: #ef4444; border-radius: 50%; display: inline-block; animation: blinker 1s linear infinite;"></span>
-                <span>REC [LIVE FEED]</span>
+              <!-- Top HUD Bar: Curved Pill Badges (Non-Straight Shapes) -->
+              <div style="position: absolute; top: 0; left: 0; width: 100%; box-sizing: border-box; padding: 8px 10px; display: flex; justify-content: space-between; align-items: center; z-index: 5; background: linear-gradient(to bottom, rgba(11,17,32,0.88) 0%, rgba(11,17,32,0) 100%); pointer-events: none; gap: 4px;">
+                <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+                  <!-- Red Pill -->
+                  <span style="display: inline-flex; align-items: center; gap: 5px; color: #ef4444; font-weight: 800; font-size: 0.65rem; background: rgba(239,68,68,0.22); border: 1px solid rgba(239,68,68,0.55); padding: 3px 8px; border-radius: 50px; backdrop-filter: blur(4px); white-space: nowrap;">
+                    <span style="width: 6px; height: 6px; background: #ef4444; border-radius: 50%; display: inline-block; animation: blinker 1s linear infinite; box-shadow: 0 0 6px #ef4444;"></span>
+                    <span>LIVE</span>
+                  </span>
+                  <!-- CAM Pill -->
+                  <span style="color: #cbd5e1; font-weight: 700; font-size: 0.65rem; background: rgba(15,23,42,0.75); padding: 3px 8px; border-radius: 50px; border: 1px solid rgba(255,255,255,0.12); white-space: nowrap;">CAM-01</span>
+                </div>
+                
+                <!-- Live Date & Clock Pill -->
+                <div style="background: rgba(15,23,42,0.85); padding: 3px 10px; border-radius: 50px; border: 1px solid rgba(56, 189, 248, 0.4); display: flex; align-items: center; gap: 5px; font-weight: 700; font-size: 0.65rem; white-space: nowrap; box-shadow: 0 0 10px rgba(56, 189, 248, 0.15);">
+                  <span id="cctv-live-date" style="color: #f1f5f9;">--</span>
+                  <span style="color: rgba(255,255,255,0.3);">•</span>
+                  <span id="cctv-live-time" style="color: #38bdf8; font-weight: 800; letter-spacing: 0.5px;">--:--:--</span>
+                </div>
               </div>
               
-              <!-- Camera Info Overlay -->
-              <div style="position: absolute; top: 10px; right: 10px; font-family: monospace; font-size: 0.65rem; color: #cbd5e1; z-index: 5; text-align: right; line-height: 1.2; background: rgba(15,23,42,0.6); padding: 2px 6px; border-radius: 4px; backdrop-filter: blur(2px);">
-                CAM-01: FPS ENTRANCE<br>
-                2026-08-27
+              <!-- Bottom HUD Bar: Curved Pill Badges -->
+              <div style="position: absolute; bottom: 0; left: 0; width: 100%; box-sizing: border-box; padding: 6px 10px; display: flex; justify-content: space-between; align-items: center; z-index: 5; background: linear-gradient(to top, rgba(11,17,32,0.88) 0%, rgba(11,17,32,0) 100%); font-size: 0.62rem; color: #94a3b8; pointer-events: none;">
+                <span style="background: rgba(16,185,129,0.18); border: 1px solid rgba(16,185,129,0.4); padding: 2px 8px; border-radius: 50px; color: #10b981; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;">
+                  <span style="width: 5px; height: 5px; background: #10b981; border-radius: 50%;"></span>
+                  <span id="cctv-ai-status">AI ACTIVE</span>
+                </span>
+                <span style="background: rgba(56,189,248,0.15); border: 1px solid rgba(56,189,248,0.35); padding: 2px 8px; border-radius: 50px; color: #38bdf8; font-weight: 700;">
+                  <span id="cctv-res-badge">720p HD</span>
+                </span>
               </div>
               
-              <!-- Scan line effect -->
-              <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.15) 50%); background-size: 100% 4px; z-index: 4;"></div>
+              <!-- Subtle CRT Scan line effect -->
+              <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.12) 50%); background-size: 100% 4px; z-index: 4;"></div>
               
               <!-- Dynamic Bounding Boxes Wrapper -->
               <div id="cctv-boxes-wrapper" style="position: absolute; width: 100%; height: 100%; top: 0; left: 0; z-index: 3;"></div>
@@ -245,23 +349,31 @@
               <div style="position: absolute; width: 100%; height: 100%; background-image: linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px); background-size: 20px 20px; top: 0; left: 0; z-index: 1;"></div>
             </div>
             
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; font-size: 0.85rem; background: rgba(0,0,0,0.25); padding: 8px 12px; border-radius: 6px;">
-              <span style="color: #94a3b8; font-weight: 500;">People Detected:</span>
-              <span id="crowd-count-num" style="font-size: 1.15rem; font-weight: 800; color: white;">12</span>
+            <!-- Curved People Detected Capsule -->
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; font-size: 0.85rem; background: rgba(0,0,0,0.3); padding: 10px 16px; border-radius: 50px; border: 1px solid rgba(255,255,255,0.05);">
+              <span style="color: #94a3b8; font-weight: 600;">People Detected:</span>
+              <span id="crowd-count-num" style="font-size: 1.2rem; font-weight: 900; color: white;">0</span>
             </div>
             
-            <div id="crowd-alert-badge" class="badge" style="background: #10b981; color: white; padding: 6px 12px; font-size: 0.8rem; border-radius: 20px; font-weight: bold; width: 100%; box-sizing: border-box; display: block; text-align: center;">
+            <!-- Curved Alert Badge Capsule -->
+            <div id="crowd-alert-badge" class="badge" style="background: #10b981; color: white; padding: 8px 16px; font-size: 0.8rem; border-radius: 50px; font-weight: 800; width: 100%; box-sizing: border-box; display: block; text-align: center; letter-spacing: 0.5px;">
               ✅ NORMAL DENSITY
             </div>
             
-            <div id="crowd-alert-text" style="display: none; margin-top: 15px; padding: 10px; background: rgba(239, 68, 68, 0.1); border-left: 4px solid #ef4444; border-radius: 4px; text-align: left; font-size: 0.75rem; color: #f87171;">
+            <div id="crowd-alert-text" style="display: none; margin-top: 15px; padding: 10px 14px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 14px; text-align: left; font-size: 0.75rem; color: #f87171;">
               <strong>⚠️ HEAVY CROWD ALERT!</strong> Density threshold exceeded (15+). Crowd warnings sent to shop coordinator.
             </div>
           </div>
           
-          <button id="btn-toggle-camera" class="btn" style="width: 100%; background: #ef4444; margin-top: 15px;" onclick="toggleCCTVCamera()">
-            🛑 Stop Camera
-          </button>
+          <!-- Curved Action Buttons (Stadium / Pill Shape) -->
+          <div style="display: flex; gap: 10px; margin-top: 15px;">
+            <button id="btn-toggle-camera" class="btn" style="flex: 2; background: #ef4444; border-radius: 50px; height: 46px; font-weight: 700; font-size: 0.95rem; box-shadow: 0 4px 14px rgba(239, 68, 68, 0.35); display: flex; align-items: center; justify-content: center; gap: 6px;" onclick="toggleCCTVCamera()">
+              🛑 Stop Camera
+            </button>
+            <button id="btn-cctv-zoom" class="btn" style="flex: 1; background: #334155; border-radius: 50px; height: 46px; font-size: 0.9rem; font-weight: 700; box-shadow: 0 4px 14px rgba(51, 65, 85, 0.35); display: flex; align-items: center; justify-content: center; gap: 5px;" onclick="toggleCCTVSize()">
+              ⛶ Zoom
+            </button>
+          </div>
         </div>
       </div>
     </div>

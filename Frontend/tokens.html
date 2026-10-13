@@ -156,6 +156,16 @@
         });
 
         socket.on('token-update', (data) => {
+            if (data && data.currentToken) {
+                document.getElementById('serving-token').textContent = 'T-' + String(data.currentToken).padStart(3, '0');
+            }
+            updateTokens();
+        });
+
+        socket.on('token-updated', (token) => {
+            if (token) {
+                document.getElementById('serving-token').textContent = 'T-' + String(token).padStart(3, '0');
+            }
             updateTokens();
         });
 
@@ -163,15 +173,26 @@
             // Fetch latest from local (which is synced via socket)
             const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
             const today = new Date().toISOString().split('T')[0];
-            const todayBooked = bookings.filter(b => b.date === today && b.status === 'booked');
+            let todayBooked = bookings.filter(b => b.date === today && (b.status === 'booked' || b.status === 'active' || b.status === 'confirmed' || b.status === 'rebooked'));
+            if (todayBooked.length === 0) {
+                todayBooked = bookings.filter(b => (b.status === 'booked' || b.status === 'active' || b.status === 'confirmed' || b.status === 'rebooked'));
+            }
 
             if (todayBooked.length > 0) {
-                document.getElementById('serving-token').textContent = 'T-' + todayBooked[0].id.toString().slice(-3);
+                const currentToken = localStorage.getItem('currentToken');
+                if (currentToken) {
+                    document.getElementById('serving-token').textContent = 'T-' + String(currentToken).padStart(3, '0');
+                } else {
+                    document.getElementById('serving-token').textContent = 'T-' + todayBooked[0].id.toString().slice(-3);
+                }
                 if (todayBooked.length > 1) {
                     document.getElementById('next-token').textContent = 'T-' + todayBooked[1].id.toString().slice(-3);
                     const upcoming = todayBooked.slice(2, 5);
                     const upcomingHtml = upcoming.map(b => `<span class="next-token">T-${b.id.toString().slice(-3)}</span>`).join('');
                     document.getElementById('upcoming-tokens').innerHTML = upcomingHtml || '<span class="next-token">No more tokens</span>';
+                } else {
+                    document.getElementById('next-token').textContent = '--';
+                    document.getElementById('upcoming-tokens').innerHTML = '<span class="next-token">No more tokens</span>';
                 }
             } else {
                 document.getElementById('serving-token').textContent = '--';

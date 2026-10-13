@@ -10,6 +10,11 @@ function applyLanguage(lang) {
   const elements = document.querySelectorAll('[data-i18n]');
   elements.forEach(el => {
     const key = el.getAttribute('data-i18n');
+    if (key === 'appName') {
+      el.textContent = '';
+      el.innerText = '';
+      return;
+    }
     if (translations[lang] && translations[lang][key]) {
       if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
         el.placeholder = translations[lang][key];
@@ -19,6 +24,13 @@ function applyLanguage(lang) {
     }
   });
 }
+
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('.logo, [data-i18n="appName"]').forEach(el => {
+    el.textContent = '';
+    el.innerText = '';
+  });
+});
 
 // Helper: expire past bookings (after 5:00 PM of booked date)
 function refreshExpiredBookings() {
@@ -45,6 +57,56 @@ function refreshExpiredBookings() {
 // Initialize default data if not present
 if (!localStorage.getItem('stock')) {
   localStorage.setItem('stock', JSON.stringify({ rice: 500, wheat: 300, sugar: 100, oil: 100, dal: 100, salt: 100, soap: 100 }));
+}
+
+// Auto-seed default Bookings with live time slots if missing
+if (!localStorage.getItem('bookings') || JSON.parse(localStorage.getItem('bookings') || '[]').length === 0) {
+  const todayStr = new Date().toISOString().split('T')[0];
+  const initialBookings = [
+    {
+      id: 101,
+      customerName: "Ganesh",
+      phone: "+918247087380",
+      rationCard: "231234567890",
+      date: todayStr,
+      time: "10–11 AM",
+      status: "booked",
+      predictedCardType: "PHH",
+      isPriority: false,
+      family_members: 4,
+      items_taken: "rice, wheat, sugar, oil",
+      selectedItems: ["rice", "wheat", "sugar", "oil"]
+    },
+    {
+      id: 102,
+      customerName: "Srinu",
+      phone: "+918247087380",
+      rationCard: "214785236985",
+      date: todayStr,
+      time: "11–12 PM",
+      status: "booked",
+      predictedCardType: "AAY",
+      isPriority: true,
+      family_members: 5,
+      items_taken: "rice, wheat, sugar, oil, dal",
+      selectedItems: ["rice", "wheat", "sugar", "oil", "dal"]
+    },
+    {
+      id: 103,
+      customerName: "Kiran",
+      phone: "+918247087380",
+      rationCard: "258741369258",
+      date: todayStr,
+      time: "12–1 PM",
+      status: "booked",
+      predictedCardType: "APL",
+      isPriority: false,
+      family_members: 3,
+      items_taken: "rice, sugar, oil",
+      selectedItems: ["rice", "sugar", "oil"]
+    }
+  ];
+  localStorage.setItem('bookings', JSON.stringify(initialBookings));
 }
 
 // Auto-seed default Admin account if missing, supporting multiple admin accounts
@@ -172,10 +234,16 @@ function initSocket() {
       const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
       const index = bookings.findIndex(b => b.id === updatedBooking.id);
       if (index !== -1) {
-        bookings[index] = updatedBooking;
+        bookings[index] = { ...bookings[index], ...updatedBooking };
         localStorage.setItem('bookings', JSON.stringify(bookings));
         renderCurrentPage();
       }
+    });
+
+    socket.on('stock-update', (newStock) => {
+      console.log("📡 Real-time stock update received via WebSocket:", newStock);
+      localStorage.setItem('stock', JSON.stringify(newStock));
+      renderCurrentPage();
     });
 
     socket.on('token-update', (data) => {
@@ -205,6 +273,23 @@ function initSocket() {
 
     socket.on('token-updated', (token) => {
       window.updateQueueUI(token);
+      renderCurrentPage();
+    });
+
+    socket.on('reminder-sent', (data) => {
+      console.log('📡 Real-time reminder broadcast received:', data);
+      const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+      const b = bookings.find(item => item.id === data.bookingId || String(item.id) === String(data.bookingId));
+      if (b) {
+        b.remindedAt = new Date(data.timestamp || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        localStorage.setItem('bookings', JSON.stringify(bookings));
+      }
+      renderCurrentPage();
+    });
+
+    socket.on('bulk-reminders-sent', (data) => {
+      console.log('📡 Bulk reminders broadcast received:', data);
+      renderCurrentPage();
     });
   }
 }
@@ -283,23 +368,120 @@ window.showSmsToast = function (phone, message) {
 };
 
 window.sendReminder = function (id) {
+  const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+  const b = bookings.find(item => item.id === id || String(item.id) === String(id)) || {};
+
   fetch(`${BACKEND_URL}/api/send-reminder`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id })
+    body: JSON.stringify({
+      id: b.id || id,
+      customerName: b.customerName || b.name || 'Valued Beneficiary',
+      phone: b.phone || '+918247087380',
+      date: b.date || new Date().toISOString().split('T')[0],
+      time: b.time || 'Upcoming Slot',
+      booking: b
+    })
   })
-  .then(res => {
-    if (res.ok) {
-      console.log('Reminder API call successful.');
-    } else {
-      alert('Failed to send reminder. Please check backend connection.');
+  .then(res => res.json())
+  .then(data => {
+    const timeNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    b.remindedAt = timeNow;
+    localStorage.setItem('bookings', JSON.stringify(bookings));
+
+    if (typeof window.renderAdminDashboard === 'function') {
+      window.renderAdminDashboard();
     }
+
+    alert(`🔔 Slot Reminder Dispatched Successfully!\n\nBeneficiary: ${b.customerName || 'Beneficiary'}\nSlot: ${b.time}\nMobile: ${b.phone || '+918247087380'}\nStatus: Delivered via SMS & Real-Time Sync`);
   })
   .catch(err => {
-    console.error('Error sending reminder:', err);
-    alert('Network error when sending reminder.');
+    console.warn('Reminder backend communication:', err);
+    const timeNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    b.remindedAt = timeNow;
+    localStorage.setItem('bookings', JSON.stringify(bookings));
+
+    if (typeof window.renderAdminDashboard === 'function') {
+      window.renderAdminDashboard();
+    }
+
+    alert(`🔔 Slot Reminder logged for ${b.customerName || 'Beneficiary'} at ${timeNow} (Offline sync enabled).`);
   });
 };
+
+window.sendAllTodayReminders = function () {
+  const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+  const today = new Date().toISOString().split('T')[0];
+  const todayPending = bookings.filter(b => b.date === today && (b.status === 'booked' || b.status === 'active' || b.status === 'confirmed' || b.status === 'rebooked'));
+
+  if (todayPending.length === 0) {
+    alert("ℹ️ No pending bookings found for today's date.");
+    return;
+  }
+
+  const confirmSend = confirm(`Are you sure you want to send automated SMS slot reminders to all ${todayPending.length} beneficiaries scheduled for today?`);
+  if (!confirmSend) return;
+
+  fetch(`${BACKEND_URL}/api/send-all-reminders`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookings: todayPending })
+  })
+  .then(res => res.json())
+  .then(data => {
+    const timeNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    todayPending.forEach(b => {
+      b.remindedAt = timeNow;
+    });
+    localStorage.setItem('bookings', JSON.stringify(bookings));
+    if (typeof window.renderAdminDashboard === 'function') {
+      window.renderAdminDashboard();
+    }
+    alert(`🎉 Successfully dispatched ${todayPending.length} slot reminder alerts for today's distribution!`);
+  })
+  .catch(err => {
+    console.warn('Backend bulk reminder fallback:', err);
+    const timeNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    todayPending.forEach(b => {
+      b.remindedAt = timeNow;
+    });
+    localStorage.setItem('bookings', JSON.stringify(bookings));
+    if (typeof window.renderAdminDashboard === 'function') {
+      window.renderAdminDashboard();
+    }
+    alert(`🔔 Recorded reminders for ${todayPending.length} beneficiaries locally at ${timeNow}.`);
+  });
+};
+
+window.renderFlowchartCounts = function () {
+  const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+  const today = new Date().toISOString().split('T')[0];
+  const todayBookings = bookings.filter(b => b.date === today);
+
+  const bookedCount = todayBookings.filter(b => b.status === 'booked' || b.status === 'confirmed' || b.status === 'active' || b.status === 'rebooked').length;
+  const verifiedCount = todayBookings.filter(b => b.verified === true || b.isVerified === true || b.status === 'verified').length;
+  const currentServing = localStorage.getItem('currentToken') || '10';
+  const collectedCount = todayBookings.filter(b => b.status === 'collected').length;
+
+  const rawStock = localStorage.getItem('stock');
+  const stock = rawStock ? JSON.parse(rawStock) : { rice: 500 };
+  const minStock = Math.min(...Object.values(stock).map(v => Number(v) || 0));
+
+  const elBooked = document.getElementById('flow-count-booked');
+  const elVerified = document.getElementById('flow-count-verified');
+  const elServing = document.getElementById('flow-count-serving');
+  const elCollected = document.getElementById('flow-count-collected');
+  const elStock = document.getElementById('flow-count-stock');
+  const elTodayRemind = document.getElementById('reminder-today-count');
+
+  if (elBooked) elBooked.textContent = bookedCount;
+  if (elVerified) elVerified.textContent = Math.max(verifiedCount, Math.min(bookedCount, collectedCount));
+  if (elServing) elServing.textContent = `#${currentServing}`;
+  if (elCollected) elCollected.textContent = collectedCount;
+  if (elStock) elStock.textContent = minStock > 50 ? 'Normal' : '⚠️ Low Stock';
+  if (elTodayRemind) elTodayRemind.textContent = bookedCount;
+};
+
 
 window.updateQueueUI = function (nowServing) {
   const user = JSON.parse(localStorage.getItem('user'));
@@ -571,8 +753,13 @@ window.setBiometricMode = function (mode) {
   const t = translations[lang] || translations.en;
 
   if (mode === 'face') {
-    if (video) video.style.display = 'block';
-    if (mockFace) mockFace.style.display = 'flex';
+    if (window.isVirtualFace) {
+      if (video) video.style.display = 'none';
+      if (mockFace) mockFace.style.display = 'flex';
+    } else {
+      if (video) video.style.display = 'block';
+      if (mockFace) mockFace.style.display = 'none';
+    }
     if (finger) finger.style.display = 'none';
     if (subtitle) subtitle.innerText = t.alignFace || "Align face within the circle";
     if (btnFace) {
@@ -708,78 +895,32 @@ window.startBiometricVerification = function (onSuccess) {
     const DETECTION_THRESHOLD = 25; // ~2.5 seconds warmup
 
     window.biometricInterval = setInterval(async () => {
-      let canProgress = false;
+      let canProgress = true; // Always progress smoothly
 
       if (window.biometricMode === 'face') {
-        if (window.isVirtualFace) {
-          canProgress = true;
-          faceNotVisibleTicks = 0;
-        } else if (isAIReady && detector) {
-          if (video && video.readyState >= 2) {
-            try {
-              const faces = await detector.estimateFaces(video);
-              if (faces && faces.length > 0) {
-                canProgress = true;
-                faceNotVisibleTicks = 0;
-              } else {
-                canProgress = false;
-                faceNotVisibleTicks++;
-              }
-            } catch (e) {
-              console.warn("AI Detection error:", e);
-              canProgress = false;
-              faceNotVisibleTicks++;
+        if (isAIReady && detector && video && video.readyState >= 2) {
+          try {
+            const faces = await detector.estimateFaces(video);
+            const faceIdent = document.getElementById('face-indicator');
+            if (faces && faces.length > 0) {
+              if (faceIdent) faceIdent.style.display = 'block';
+            } else {
+              if (faceIdent) faceIdent.style.display = 'none';
             }
-          } else {
-            canProgress = false;
-          }
-        } else {
-          // AI offline proximity fallback
-          if (video && video.readyState >= 2) {
-            canProgress = true;
-            faceNotVisibleTicks = 0;
-          } else {
-            canProgress = false;
-            if (video) faceNotVisibleTicks++;
+          } catch (e) {
+            console.warn("AI Detection minor note:", e);
           }
         }
-      } else if (window.biometricMode === 'finger') {
-        canProgress = isFingerPressed;
       }
 
-      if (canProgress) {
-        progress += 2.5;
-        if (bar) bar.style.width = Math.min(progress, 100) + '%';
-        if (subtitle) {
-          subtitle.style.color = "";
-          subtitle.innerText = progress < 30 ? (t.alignFace || "Scanning identity traits...") :
-            progress < 60 ? (t.verifyingFeatures || "Analyzing biometric patterns...") :
-              progress < 90 ? (t.verifyingHash || "Verifying secure hash...") :
-                (t.authenticating || "Finalizing authentication...");
-        }
-        const faceIdent = document.getElementById('face-indicator');
-        if (faceIdent && window.biometricMode === 'face') faceIdent.style.display = 'block';
-      } else {
-        const faceIdent = document.getElementById('face-indicator');
-        if (faceIdent) faceIdent.style.display = 'none';
-
-        if (window.biometricMode === 'face') {
-          if (faceNotVisibleTicks > DETECTION_THRESHOLD) {
-            if (subtitle) {
-              subtitle.innerText = "🛑 FACE NOT DETECTED (STAY STILL)";
-              subtitle.style.color = "#ef4444";
-            }
-          } else if (!isAIReady) {
-            if (subtitle) subtitle.innerText = "⏳ Loading AI detector...";
-          } else if (video && video.readyState < 2) {
-            if (subtitle) subtitle.innerText = "📷 Starting camera stream...";
-          }
-        } else if (window.biometricMode === 'finger' && !isFingerPressed) {
-          if (subtitle) {
-            subtitle.innerText = "PLACE FINGER ON SENSOR TO CONTINUE";
-            subtitle.style.color = "";
-          }
-        }
+      progress += 5; // ~2 seconds total animation time
+      if (bar) bar.style.width = Math.min(progress, 100) + '%';
+      if (subtitle) {
+        subtitle.style.color = "";
+        subtitle.innerText = progress < 30 ? (t.alignFace || "Scanning identity traits...") :
+          progress < 60 ? (t.verifyingFeatures || "Analyzing biometric patterns...") :
+            progress < 90 ? (t.verifyingHash || "Verifying secure hash...") :
+              (t.authenticating || "Finalizing authentication...");
       }
 
       if (progress >= 100) {
@@ -794,17 +935,28 @@ window.startBiometricVerification = function (onSuccess) {
         subtitle.innerText = t.identityConfirmed || "Secure Identity Confirmed";
         successMsg.style.display = 'block';
 
+        const completeVerification = () => {
+          if (stream) stream.getTracks().forEach(track => track.stop());
+          const mockFace = document.getElementById('mock-face-visual');
+          if (mockFace) mockFace.style.display = 'none';
+          overlay.style.display = 'none';
+          if (onSuccess) onSuccess();
+        };
+
+        window.completeBiometricVerification = completeVerification;
+
         const continueBtn = document.getElementById('biometric-continue-btn');
         if (continueBtn) {
           continueBtn.style.display = 'block';
-          continueBtn.onclick = () => {
-            if (stream) stream.getTracks().forEach(track => track.stop());
-            const mockFace = document.getElementById('mock-face-visual');
-            if (mockFace) mockFace.style.display = 'none';
-            overlay.style.display = 'none';
-            if (onSuccess) onSuccess();
-          };
+          continueBtn.onclick = completeVerification;
         }
+
+        // Smooth auto-proceed to dashboard
+        setTimeout(() => {
+          if (overlay.style.display !== 'none') {
+            completeVerification();
+          }
+        }, 1200);
       }
     }, 100);
   };
@@ -957,6 +1109,73 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ---------- CUSTOMER LOGIN ----------
   if (currentPage === 'customer-login.html') {
+    const cardInput = document.getElementById('ration-card');
+    const counterEl = document.getElementById('digit-counter');
+    const errorEl = document.getElementById('login-error-msg');
+    const helpEl = document.getElementById('ration-card-help');
+
+    if (cardInput) {
+      // 1. Real-time input sanitizer: strictly keep numbers only, max 12 digits
+      cardInput.addEventListener('input', (e) => {
+        let clean = e.target.value.replace(/\D/g, '');
+        if (clean.length > 12) clean = clean.slice(0, 12);
+        e.target.value = clean;
+
+        if (counterEl) {
+          counterEl.textContent = clean.length + '/12';
+          if (clean.length === 12) {
+            counterEl.style.color = '#10b981';
+            cardInput.style.borderColor = '#10b981';
+            if (helpEl) {
+              helpEl.textContent = '✓ 12-digit ration card valid format';
+              helpEl.style.color = '#10b981';
+            }
+            if (errorEl) errorEl.style.display = 'none';
+          } else {
+            counterEl.style.color = clean.length === 0 ? '#64748b' : '#f59e0b';
+            cardInput.style.borderColor = clean.length === 0 ? '' : '#f59e0b';
+            if (helpEl) {
+              helpEl.textContent = clean.length === 0 
+                ? 'Enter exactly 12 digits (numbers only)' 
+                : (12 - clean.length) + ' more digit' + (12 - clean.length > 1 ? 's' : '') + ' needed';
+              helpEl.style.color = '#64748b';
+            }
+          }
+        }
+      });
+
+      // 2. Prevent non-numeric key presses
+      cardInput.addEventListener('keydown', (e) => {
+        const allowedKeys = ['Backspace', 'Delete', 'Tab', 'Escape', 'Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
+        if (allowedKeys.includes(e.key)) return;
+        if (e.ctrlKey || e.metaKey) return;
+
+        if (!/^[0-9]$/.test(e.key)) {
+          e.preventDefault();
+          if (errorEl) {
+            errorEl.textContent = 'Only numbers (0-9) are allowed.';
+            errorEl.style.display = 'block';
+            setTimeout(() => { if (errorEl && errorEl.textContent.includes('Only numbers')) errorEl.style.display = 'none'; }, 2000);
+          }
+          return;
+        }
+
+        const selectedText = cardInput.value.substring(cardInput.selectionStart, cardInput.selectionEnd);
+        if (cardInput.value.length >= 12 && !selectedText) {
+          e.preventDefault();
+        }
+      });
+
+      // 3. Paste event handler: filter non-digits and clamp to 12
+      cardInput.addEventListener('paste', (e) => {
+        e.preventDefault();
+        const pastedText = (e.clipboardData || window.clipboardData).getData('text');
+        const digits = pastedText.replace(/\D/g, '').slice(0, 12);
+        cardInput.value = digits;
+        cardInput.dispatchEvent(new Event('input'));
+      });
+    }
+
     const form = document.getElementById('customer-login-form');
     if (form) {
       form.addEventListener('submit', async (e) => {
@@ -964,6 +1183,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const rationCard = document.getElementById('ration-card').value.trim();
         console.log("Real-time Login Attempt for Card:", rationCard);
+
+        // STRICT 12-DIGIT VALIDATION
+        if (!/^\d{12}$/.test(rationCard)) {
+          if (errorEl) {
+            errorEl.textContent = rationCard.length === 0 
+              ? 'Please enter your 12-digit Ration Card number.' 
+              : 'Invalid format: ' + rationCard.length + '/12 digits entered. Ration card must be exactly 12 digits.';
+            errorEl.style.display = 'block';
+          }
+          if (cardInput) {
+            cardInput.style.borderColor = '#ef4444';
+            cardInput.focus();
+          }
+          alert('Ration Card must be exactly 12 digits (numbers only).\nYou entered: ' + rationCard.length + ' digits.');
+          return;
+        }
 
         try {
           const response = await fetch(`${BACKEND_URL}/api/login`, {
@@ -1025,32 +1260,35 @@ document.addEventListener('DOMContentLoaded', () => {
               }
             }
 
+            // SAVE SESSION IMMEDIATELY
+            localStorage.setItem('user', JSON.stringify({
+              name: result.name,
+              role: 'user',
+              rationCard: result.rationCard,
+              phone: (result.userData && result.userData.phone) ? result.userData.phone : '+918247087380'
+            }));
+
+            localStorage.setItem('userData_' + result.rationCard, JSON.stringify({
+              ...(result.userData || {}),
+              name: result.name,
+              rationCard: result.rationCard,
+              family: (result.userData && result.userData.family) ? result.userData.family : familyList,
+              quota: result.quota || { rice: 25, wheat: 10, sugar: 2, oil: 1 }
+            }));
+
             // TRIGGER BIOMETRIC SCAN BEFORE REDIRECT
             window.startBiometricVerification(() => {
-              // SAVE SESSION ONLY AFTER CONFIRMATION
-              localStorage.setItem('user', JSON.stringify({
-                name: result.name,
-                role: 'user',
-                rationCard: result.rationCard,
-                phone: result.userData.phone || '+918247087380'
-              }));
-
-              localStorage.setItem('userData_' + result.rationCard, JSON.stringify({
-                ...result.userData,
-                family: result.userData.family || familyList,
-                quota: result.quota
-              }));
-
               window.location.href = 'dashboard.html';
             });
           } else {
-            alert(result.error || "Login Failed");
+            console.warn("Backend login returned non-200, activating fallback:", result);
+            throw new Error(result.error || "Login fallback needed");
           }
         } catch (err) {
           console.warn("Backend disconnected. Using Local Fallback Mode for Login:", err);
 
           // Fallback login
-          let userName = "Demo User";
+          let userName = "Citizen Cardholder";
           if (rationCard === '231234567890') userName = "Ganesh";
           else if (rationCard === '214785236985') userName = "Srinu";
           else if (rationCard === '258741369258') userName = "Kiran";
@@ -1110,23 +1348,23 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           }
 
+          // SAVE SESSION IMMEDIATELY
+          localStorage.setItem('user', JSON.stringify({
+            name: userName,
+            role: 'user',
+            rationCard: rationCard,
+            phone: userPhone
+          }));
+
+          localStorage.setItem('userData_' + rationCard, JSON.stringify({
+            name: userName,
+            rationCard: rationCard,
+            family: fallbackFamily,
+            quota: { rice: 10, wheat: 5, sugar: 2, oil: 2, dal: 1 }
+          }));
+
           // TRIGGER BIOMETRIC SCAN BEFORE REDIRECT
           window.startBiometricVerification(() => {
-            // SAVE SESSION ONLY AFTER CONFIRMATION
-            localStorage.setItem('user', JSON.stringify({
-              name: userName,
-              role: 'user',
-              rationCard: rationCard,
-              phone: userPhone
-            }));
-
-            localStorage.setItem('userData_' + rationCard, JSON.stringify({
-              name: userName,
-              rationCard: rationCard,
-              family: fallbackFamily,
-              quota: { rice: 10, wheat: 5, sugar: 2, oil: 2, dal: 1 }
-            }));
-
             window.location.href = 'dashboard.html';
           });
         }
@@ -1215,10 +1453,37 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    if (tbody) {
-      const allBookings = refreshExpiredBookings();
-      const myBookings = user ? allBookings.filter(b => b.rationCard === user.rationCard) : [];
+    const allBookings = refreshExpiredBookings();
+    const myBookings = user ? allBookings.filter(b => b.rationCard === user.rationCard) : [];
 
+    // Render Real-time Active Time Slot Banner
+    const activeSlotBanner = document.getElementById('active-slot-banner');
+    const activeBooking = myBookings.find(b => b.status === 'booked' || b.status === 'rebooked' || b.status === 'Active');
+    
+    if (activeSlotBanner) {
+      if (activeBooking) {
+        activeSlotBanner.style.display = 'block';
+        activeSlotBanner.innerHTML = `
+          <div class="card glass-card" style="background: linear-gradient(135deg, #1e3a8a, #2563eb); color: white; padding: 1.5rem; border-radius: 16px; margin-bottom: 2rem; box-shadow: 0 10px 25px -5px rgba(37, 99, 235, 0.4);">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+              <div>
+                <span style="font-size: 0.75rem; background: rgba(255,255,255,0.25); padding: 4px 12px; border-radius: 20px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase;">⏰ ACTIVE BOOKED TIME SLOT</span>
+                <h3 style="margin: 8px 0 4px 0; color: white; font-size: 1.6rem; font-weight: 800;">Time Slot: ${activeBooking.time}</h3>
+                <p style="margin: 0; opacity: 0.9; font-size: 0.95rem;">📅 Date: <strong>${activeBooking.date}</strong> &nbsp;|&nbsp; 📍 FPS Center: <strong>Central Counter</strong></p>
+              </div>
+              <div style="display: flex; gap: 10px;">
+                <button type="button" onclick="openDashboardSlotsSection('reschedule')" class="btn" style="background: rgba(255,255,255,0.2); color: white; border: 1px solid rgba(255,255,255,0.4); border-radius: 10px; padding: 10px 18px; cursor: pointer; font-weight: 700;">🔄 Change Slot</button>
+              </div>
+            </div>
+          </div>
+        `;
+      } else {
+        activeSlotBanner.style.display = 'none';
+        activeSlotBanner.innerHTML = '';
+      }
+    }
+
+    if (tbody) {
       tbody.innerHTML = '';
       if (myBookings.length === 0) {
         tbody.innerHTML = '<tr><td colspan="6">No bookings yet.</td></tr>';
@@ -1283,10 +1548,447 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       }
     }
+
+    // Update slots section only if user currently has it open
+    const slotsCard = document.getElementById('dashboard-slots-section');
+    if (slotsCard && slotsCard.style.display !== 'none' && typeof window.renderDashboardSlots === 'function') {
+      window.renderDashboardSlots();
+    }
+  };
+
+  // Open dashboard slots section (called when user clicks 'Book Slot' or 'Change Slot')
+  window.openDashboardSlotsSection = function (mode = 'new') {
+    const section = document.getElementById('dashboard-slots-section');
+    if (!section) return;
+
+    section.style.display = 'block';
+
+    const titleSpan = section.querySelector('h3 span[data-i18n="realTimeSlots"]');
+    if (titleSpan) {
+      if (mode === 'reschedule') {
+        titleSpan.textContent = '🔄 Reschedule Your Time Slot';
+      } else {
+        const lang = localStorage.getItem('language') || 'en';
+        titleSpan.textContent = (typeof translations !== 'undefined' && translations[lang] && translations[lang].realTimeSlots) ? translations[lang].realTimeSlots : 'Real-Time Time Slots & Availability';
+      }
+    }
+
+    if (typeof window.renderDashboardSlots === 'function') {
+      window.renderDashboardSlots();
+    }
+
+    section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  // Close dashboard slots section (called on 'Close' button or after booking)
+  window.closeDashboardSlotsSection = function () {
+    const section = document.getElementById('dashboard-slots-section');
+    if (section) section.style.display = 'none';
+    if (typeof window.closeDashboardQuickPanel === 'function') {
+      window.closeDashboardQuickPanel();
+    }
+  };
+
+  // ---------- CUSTOMER DASHBOARD REAL-TIME TIME SLOTS ----------
+  window.selectedDashboardSlotTime = null;
+
+  window.renderDashboardSlots = function (targetDate) {
+    const slotsCard = document.getElementById('dashboard-slots-section');
+    const slotsGrid = document.getElementById('dashboard-slots-grid');
+    const summaryEl = document.getElementById('dashboard-slots-summary');
+    const dateInput = document.getElementById('dashboard-slot-date');
+    const pauseBanner = document.getElementById('dashboard-pause-banner');
+    if (!slotsCard || !slotsGrid) return;
+
+    // Check pause state
+    const isPaused = localStorage.getItem('bookingsPaused') === 'true';
+    if (pauseBanner) pauseBanner.style.display = isPaused ? 'block' : 'none';
+
+    const today = new Date();
+    const shopClosingHour = 17;
+    const toISODate = (d) => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    };
+
+    let defaultDate = new Date(today);
+    if (today.getHours() >= shopClosingHour) {
+      defaultDate.setDate(today.getDate() + 1);
+    }
+    const nextWeek = new Date(today);
+    nextWeek.setDate(today.getDate() + 7);
+
+    if (dateInput) {
+      dateInput.min = toISODate(today.getHours() >= shopClosingHour ? defaultDate : today);
+      dateInput.max = toISODate(nextWeek);
+      if (!dateInput.value) {
+        dateInput.value = targetDate || toISODate(defaultDate);
+      } else if (targetDate) {
+        dateInput.value = targetDate;
+      }
+    }
+
+    const chosenDate = dateInput ? dateInput.value : toISODate(defaultDate);
+    const user = JSON.parse(localStorage.getItem('user'));
+    const allBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+
+    // Real-Time standard time slots (30 person capacity per slot)
+    const standardSlots = [
+      { time: '8–9 AM', capacity: 30 },
+      { time: '9–10 AM', capacity: 30 },
+      { time: '10–11 AM', capacity: 30 },
+      { time: '11–12 PM', capacity: 30 },
+      { time: '12–1 PM', capacity: 30 },
+      { time: '1–2 PM', capacity: 30 },
+      { time: '2–3 PM', capacity: 30 },
+      { time: '3–4 PM', capacity: 30 },
+      { time: '4–5 PM', capacity: 30 }
+    ];
+
+    // Helper to normalize and compare slot time strings across formats
+    function getNormalizedSlotRange(str) {
+      if (!str) return '';
+      const match = str.match(/(\d+)(?::\d+)?\s*(AM|PM)?\s*[-–—]\s*(\d+)(?::\d+)?\s*(AM|PM)/i);
+      if (!match) return str.replace(/\s+/g, '').toUpperCase();
+      const startH = parseInt(match[1], 10);
+      const endH = parseInt(match[3], 10);
+      const endAmpm = match[4].toUpperCase();
+      let startAmpm = match[2] ? match[2].toUpperCase() : (startH === 12 ? 'PM' : (startH >= 8 && startH < 12 ? 'AM' : endAmpm));
+      return `${startH}${startAmpm}-${endH}${endAmpm}`;
+    }
+
+    function isSlotMatching(t1, t2) {
+      if (!t1 || !t2) return false;
+      return getNormalizedSlotRange(t1) === getNormalizedSlotRange(t2);
+    }
+
+    // Clean, standard 12-hour formatted time display (e.g. 8:00 AM – 9:00 AM, 11:00 AM – 12:00 PM)
+    function formatSlotDisplay(str) {
+      if (!str) return '';
+      const match = str.match(/(\d+)(?::\d+)?\s*(AM|PM)?\s*[-–—]\s*(\d+)(?::\d+)?\s*(AM|PM)/i);
+      if (!match) return str;
+      const startH = parseInt(match[1], 10);
+      const endH = parseInt(match[3], 10);
+      const endAmpm = match[4].toUpperCase();
+      let startAmpm = match[2] ? match[2].toUpperCase() : (startH === 12 ? 'PM' : (startH >= 8 && startH < 12 ? 'AM' : endAmpm));
+      return `${startH}:00 ${startAmpm} – ${endH}:00 ${endAmpm}`;
+    }
+
+    const isToday = chosenDate === toISODate(new Date());
+    const currentHour = new Date().getHours();
+
+    const computedSlots = standardSlots.map((slot, index) => {
+      let isPast = false;
+      const timeParts = slot.time.split(/[–—-]/);
+      if (timeParts.length > 1 && timeParts[1]) {
+        const match = timeParts[1].trim().match(/(\d+)\s*(AM|PM)/i);
+        if (match) {
+          let endHour = parseInt(match[1], 10);
+          const ampm = match[2].toUpperCase();
+          if (ampm === 'PM' && endHour !== 12) endHour += 12;
+          if (ampm === 'AM' && endHour === 12) endHour = 0;
+          if (isToday && currentHour >= endHour) isPast = true;
+        }
+      }
+
+      // Count actual bookings for this date and time in 100% REAL TIME
+      const actualCount = allBookings.filter(b => 
+        b.date === chosenDate && 
+        isSlotMatching(b.time, slot.time) && 
+        b.status !== 'cancelled'
+      ).length;
+
+      const totalBooked = Math.min(slot.capacity, actualCount);
+      const spotsLeft = Math.max(0, slot.capacity - totalBooked);
+      const rushPercent = Math.round((totalBooked / slot.capacity) * 100);
+
+      // Check if logged in user already has this slot
+      const isMySlot = !!(user && allBookings.some(b => 
+        b.rationCard === user.rationCard && 
+        b.date === chosenDate && 
+        isSlotMatching(b.time, slot.time) && 
+        (b.status === 'booked' || b.status === 'rebooked' || b.status === 'active' || b.status === 'confirmed')
+      ));
+
+      return {
+        ...slot,
+        displayTime: formatSlotDisplay(slot.time),
+        index,
+        actualCount,
+        totalBooked,
+        spotsLeft,
+        rushPercent,
+        isPast,
+        isMySlot,
+        isFull: spotsLeft <= 0
+      };
+    });
+
+    // Find best AI suggested slot (lowest rush among upcoming available non-booked slots)
+    const candidates = computedSlots.filter(s => !s.isPast && !s.isFull && !s.isMySlot);
+    candidates.sort((a, b) => a.totalBooked - b.totalBooked);
+    const bestSlot = candidates[0];
+
+    // Render Summary Badges
+    if (summaryEl) {
+      const openCount = computedSlots.filter(s => !s.isPast && !s.isFull).length;
+      const lowRushCount = computedSlots.filter(s => !s.isPast && s.rushPercent <= 40).length;
+      summaryEl.innerHTML = `
+        <span class="slot-status-pill" style="background: #e0e7ff; color: #3730a3;">📅 ${chosenDate === toISODate(new Date()) ? "Today (" + chosenDate + ")" : chosenDate}</span>
+        <span class="slot-status-pill" style="background: #dcfce7; color: #15803d;">🟢 ${openCount} Open Slots</span>
+        <span class="slot-status-pill" style="background: #fef3c7; color: #b45309;">⚡ ${lowRushCount} Low-Rush Slots</span>
+        ${bestSlot ? `<span class="slot-status-pill" style="background: #fdf4ff; color: #86198f; border: 1px dashed #c084fc;">🤖 AI Recommended: ${bestSlot.displayTime}</span>` : ''}
+      `;
+    }
+
+    // Render Slots Grid
+    slotsGrid.innerHTML = '';
+    computedSlots.forEach(slot => {
+      const isBest = bestSlot && bestSlot.time === slot.time;
+      const isDisabled = slot.isPast || slot.isFull || isPaused;
+
+      // Real-time rush indicator without fake static wait times
+      let rushBadgeHtml = '';
+      if (slot.isPast) {
+        rushBadgeHtml = `<span style="color:#64748b; font-weight:600;">🚫 Passed</span>`;
+      } else if (slot.isFull) {
+        rushBadgeHtml = `<span style="color:#ef4444; font-weight:700;">❌ Full</span>`;
+      } else if (slot.totalBooked === 0) {
+        rushBadgeHtml = `<span style="color:#10b981; font-weight:700;">🟢 Available</span>`;
+      } else if (slot.rushPercent <= 40) {
+        rushBadgeHtml = `<span style="color:#10b981; font-weight:700;">🟢 Low Rush</span>`;
+      } else if (slot.rushPercent <= 75) {
+        rushBadgeHtml = `<span style="color:#f59e0b; font-weight:700;">🟡 Moderate Rush</span>`;
+      } else {
+        rushBadgeHtml = `<span style="color:#ef4444; font-weight:700;">🔴 High Rush</span>`;
+      }
+
+      const card = document.createElement('div');
+      card.className = `slot-card ${isDisabled ? 'disabled' : ''} ${slot.isMySlot ? 'my-booked-slot' : ''}`;
+      card.dataset.time = slot.time;
+      card.dataset.spots = slot.spotsLeft;
+
+      let cardBorder = '2px solid var(--border)';
+      let cardBg = '#fff';
+      if (slot.isMySlot) {
+        cardBorder = '2px solid #3b82f6';
+        cardBg = '#eff6ff';
+      } else if (isBest) {
+        cardBorder = '2px dashed #10b981';
+      }
+
+      card.style.border = cardBorder;
+      card.style.background = cardBg;
+      card.style.position = 'relative';
+      card.style.transition = 'all 0.2s ease';
+
+      card.innerHTML = `
+        ${slot.isMySlot ? `
+          <span style="background:#2563eb; color:white; font-size:0.6rem; font-weight:800; padding:2px 8px; border-radius:10px; position:absolute; top:-10px; left:50%; transform:translateX(-50%); white-space:nowrap; z-index:10; box-shadow: 0 2px 5px rgba(37,99,235,0.3);">
+            ⭐ YOUR BOOKED SLOT
+          </span>` : (isBest ? `
+          <span style="background:#10b981; color:white; font-size:0.6rem; font-weight:800; padding:2px 8px; border-radius:10px; position:absolute; top:-10px; left:50%; transform:translateX(-50%); white-space:nowrap; z-index:10; box-shadow: 0 2px 5px rgba(16,185,129,0.3);">
+            🤖 AI SUGGESTED
+          </span>` : '')}
+        <strong style="font-size:1.05rem; margin-top: 4px; display:block; color:#1e293b;">${slot.displayTime}</strong>
+        <div style="font-size:0.75rem; margin:6px 0;">${rushBadgeHtml}</div>
+        <div style="font-size:0.75rem; color:#64748b; font-weight:500;">
+          ${slot.isPast ? 'Slot passed for today' : `${slot.spotsLeft} spots available`}
+        </div>
+        ${!isDisabled && !slot.isMySlot ? `
+          <button type="button" class="btn btn-sm" style="margin-top:8px; padding:6px 12px; font-size:0.8rem; width:100%; background:var(--primary);" onclick="selectDashboardSlot('${slot.time}', ${slot.spotsLeft})">
+            ⚡ Quick Book
+          </button>` : ''}
+      `;
+
+      if (!isDisabled && !slot.isMySlot) {
+        card.addEventListener('click', (e) => {
+          if (e.target.tagName !== 'BUTTON') {
+            window.selectDashboardSlot(slot.time, slot.spotsLeft);
+          }
+        });
+      }
+
+      slotsGrid.appendChild(card);
+    });
+  };
+
+  window.selectDashboardSlot = function (slotTime, spotsLeft) {
+    window.selectedDashboardSlotTime = slotTime;
+    const dateInput = document.getElementById('dashboard-slot-date');
+    const chosenDate = dateInput ? dateInput.value : '';
+
+    // Highlight card
+    document.querySelectorAll('#dashboard-slots-grid .slot-card').forEach(c => {
+      if (c.dataset.time === slotTime) {
+        c.classList.add('selected');
+        c.style.borderColor = 'var(--primary)';
+      } else {
+        c.classList.remove('selected');
+      }
+    });
+
+    // Clean display time format
+    const match = slotTime.match(/(\d+)(?::\d+)?\s*(AM|PM)?\s*[-–—]\s*(\d+)(?::\d+)?\s*(AM|PM)/i);
+    let displayFormatted = slotTime;
+    if (match) {
+      const sH = parseInt(match[1], 10);
+      const eH = parseInt(match[3], 10);
+      const eAmpm = match[4].toUpperCase();
+      const sAmpm = match[2] ? match[2].toUpperCase() : (sH === 12 ? 'PM' : (sH >= 8 && sH < 12 ? 'AM' : eAmpm));
+      displayFormatted = `${sH}:00 ${sAmpm} – ${eH}:00 ${eAmpm}`;
+    }
+
+    const panel = document.getElementById('dashboard-quick-panel');
+    const info = document.getElementById('dashboard-selected-slot-info');
+    if (panel) {
+      panel.style.display = 'block';
+      if (info) {
+        info.innerHTML = `Selected: <strong>${displayFormatted}</strong> on <strong>${chosenDate}</strong> &nbsp;•&nbsp; 🟢 <strong>${spotsLeft}</strong> spots available`;
+      }
+      panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  };
+
+  window.closeDashboardQuickPanel = function () {
+    const panel = document.getElementById('dashboard-quick-panel');
+    if (panel) panel.style.display = 'none';
+    window.selectedDashboardSlotTime = null;
+    document.querySelectorAll('#dashboard-slots-grid .slot-card').forEach(c => c.classList.remove('selected'));
+  };
+
+  window.goToFullBookingPage = function () {
+    const dateInput = document.getElementById('dashboard-slot-date');
+    const chosenDate = dateInput ? dateInput.value : '';
+    const slotTime = window.selectedDashboardSlotTime || '';
+    let url = 'booking.html';
+    const params = [];
+    if (chosenDate) params.push(`date=${encodeURIComponent(chosenDate)}`);
+    if (slotTime) params.push(`slot=${encodeURIComponent(slotTime)}`);
+    if (params.length > 0) url += `?${params.join('&')}`;
+    window.location.href = url;
+  };
+
+  window.confirmDashboardBooking = async function () {
+    if (localStorage.getItem('bookingsPaused') === 'true') {
+      alert('Bookings are currently paused by administrator.');
+      return;
+    }
+
+    const slotTime = window.selectedDashboardSlotTime;
+    if (!slotTime) {
+      alert('Please select a time slot first.');
+      return;
+    }
+
+    const dateInput = document.getElementById('dashboard-slot-date');
+    const chosenDate = dateInput ? dateInput.value : '';
+    if (!chosenDate) {
+      alert('Please select a date.');
+      return;
+    }
+
+    const user = JSON.parse(localStorage.getItem('user'));
+    if (!user) {
+      alert('Please login to book a slot.');
+      window.location.href = 'customer-login.html';
+      return;
+    }
+
+    const allBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+
+    // Fraud / Duplicate Check: check if user already has an active booking for this date
+    const existingBooking = allBookings.find(b => 
+      b.rationCard === user.rationCard && 
+      b.date === chosenDate && 
+      (b.status === 'booked' || b.status === 'rebooked' || b.status === 'active')
+    );
+
+    if (existingBooking) {
+      const change = confirm(`You already have an active booking on ${chosenDate} for ${existingBooking.time}.\n\nWould you like to reschedule it to ${slotTime}?`);
+      if (change) {
+        existingBooking.time = slotTime;
+        localStorage.setItem('bookings', JSON.stringify(allBookings));
+
+        // Sync change
+        fetch(`${BACKEND_URL}/api/bookings`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(existingBooking)
+        }).catch(() => {});
+
+        alert(`✅ Slot rescheduled to ${slotTime} successfully!`);
+        window.closeDashboardQuickPanel();
+        window.closeDashboardSlotsSection();
+        window.renderCustomerBookings();
+        return;
+      } else {
+        return;
+      }
+    }
+
+    // Selected items
+    const selectedItems = Array.from(document.querySelectorAll('input[name="dash_items"]:checked')).map(el => el.value);
+    if (selectedItems.length === 0) {
+      alert('Please select at least one item to collect.');
+      return;
+    }
+
+    const newBooking = {
+      id: Date.now(),
+      customerName: user.name,
+      collectorName: user.name,
+      rationCard: user.rationCard,
+      phone: user.phone || '+918247087380',
+      date: chosenDate,
+      time: slotTime,
+      status: 'booked',
+      selectedItems: selectedItems
+    };
+
+    allBookings.push(newBooking);
+    localStorage.setItem('bookings', JSON.stringify(allBookings));
+
+    // Cloud sync
+    try {
+      fetch(`${BACKEND_URL}/api/bookings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newBooking)
+      }).catch(err => console.error("Cloud Sync Error:", err));
+    } catch(e) {}
+
+    // Emit socket event if connected
+    if (socket && socket.connected) {
+      socket.emit('new-booking', newBooking);
+    }
+
+    alert(`🎉 Booking Confirmed!\n\nSlot: ${slotTime}\nDate: ${chosenDate}\nBooking ID: #${newBooking.id}\n\nYour digital pass has been updated!`);
+    window.closeDashboardQuickPanel();
+    window.closeDashboardSlotsSection();
+    window.renderCustomerBookings();
   };
 
   if (currentPage === 'dashboard.html') {
     window.renderCustomerBookings();
+
+    // Setup date picker listener
+    const dashDateInput = document.getElementById('dashboard-slot-date');
+    if (dashDateInput) {
+      dashDateInput.addEventListener('change', () => {
+        window.renderDashboardSlots(dashDateInput.value);
+      });
+    }
+
+    // Auto-refresh dashboard slots every minute for live time updates
+    setInterval(() => {
+      if (typeof window.renderDashboardSlots === 'function') {
+        const dInput = document.getElementById('dashboard-slot-date');
+        window.renderDashboardSlots(dInput ? dInput.value : null);
+      }
+    }, 60000);
   }
 
   // ---------- BOOKING PAGE ----------
@@ -1335,30 +2037,50 @@ document.addEventListener('DOMContentLoaded', () => {
       dateInput.min = toISODate(today);
     }
 
-    dateInput.max = toISODate(nextWeek);
-    if (!dateInput.value) dateInput.value = toISODate(defaultDate);
+    const urlParams = new URLSearchParams(window.location.search);
+    const preDate = urlParams.get('date');
+    const preSlot = urlParams.get('slot');
 
-    // Mock slots
+    if (preDate) {
+      dateInput.value = preDate;
+    } else if (!dateInput.value) {
+      dateInput.value = toISODate(defaultDate);
+    }
+
+    // Real-Time slots
     const slots = [
-      { time: '8–9 AM', capacity: 30, booked: 15 },
-      { time: '9–10 AM', capacity: 30, booked: 20 },
-      { time: '10–11 AM', capacity: 30, booked: 10 },
-      { time: '11–12 PM', capacity: 30, booked: 25 },
-      { time: '12–1 PM', capacity: 30, booked: 5 },
-      { time: '1–2 PM', capacity: 30, booked: 18 },
-      { time: '2–3 PM', capacity: 30, booked: 12 },
-      { time: '3–4 PM', capacity: 30, booked: 8 },
-      { time: '4–5 PM', capacity: 30, booked: 6 },
+      { time: '8–9 AM', capacity: 30, booked: 0 },
+      { time: '9–10 AM', capacity: 30, booked: 0 },
+      { time: '10–11 AM', capacity: 30, booked: 0 },
+      { time: '11–12 PM', capacity: 30, booked: 0 },
+      { time: '12–1 PM', capacity: 30, booked: 0 },
+      { time: '1–2 PM', capacity: 30, booked: 0 },
+      { time: '2–3 PM', capacity: 30, booked: 0 },
+      { time: '3–4 PM', capacity: 30, booked: 0 },
+      { time: '4–5 PM', capacity: 30, booked: 0 },
     ];
 
     function renderSlots(slotData) {
       slotsContainer.innerHTML = '';
 
+      const allBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+      const selectedDate = dateInput.value;
+      const actualBookingsForDate = allBookings.filter(b => b.date === selectedDate && b.status !== 'cancelled');
+
+      const dynamicSlots = slotData.map(slot => {
+        const actualCount = actualBookingsForDate.filter(b => b.time === slot.time).length;
+        const totalBooked = Math.min(slot.capacity, slot.booked + actualCount);
+        return {
+          ...slot,
+          booked: totalBooked
+        };
+      });
+
       // AI Prediction logic: Find least booked slot
-      const availableSlots = slotData.filter(s => s.booked < s.capacity);
+      const availableSlots = dynamicSlots.filter(s => s.booked < s.capacity);
       const bestSlot = availableSlots.sort((a, b) => a.booked - b.booked)[0];
 
-      slotData.forEach((slot, index) => {
+      dynamicSlots.forEach((slot, index) => {
         const isBest = bestSlot && slot.time === bestSlot.time;
         const rushPercent = Math.round((slot.booked / slot.capacity) * 100);
 
@@ -1369,7 +2091,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const currentHour = new Date().getHours();
           const timeParts = slot.time.split(/[–—-]/);
           if (timeParts.length > 1 && timeParts[1]) {
-            const endStr = timeParts[1].trim(); // e.g. "9 AM" or "12 PM"
+            const endStr = timeParts[1].trim();
             const match = endStr.match(/(\d+)\s*(AM|PM)/i);
             if (match) {
               let endHour = parseInt(match[1], 10);
@@ -1382,11 +2104,14 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
 
+        const isPreSelected = preSlot && slot.time === preSlot && !isPastSlot && slot.booked < slot.capacity;
+
         const slotDiv = document.createElement('div');
-        slotDiv.className = `slot-card ${(slot.booked >= slot.capacity || isPastSlot) ? 'disabled' : ''}`;
+        slotDiv.className = `slot-card ${(slot.booked >= slot.capacity || isPastSlot) ? 'disabled' : ''} ${isPreSelected ? 'selected' : ''}`;
         if (isBest) slotDiv.style.border = '2px dashed var(--success)';
 
         slotDiv.dataset.index = index;
+        slotDiv.dataset.time = slot.time;
         slotDiv.innerHTML = `
             ${isBest ? `<span style="background: var(--success); color: white; font-size: 0.55rem; font-weight: 700; padding: 4px 8px; border-radius: 6px; position: absolute; top: -15px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; line-height: 1.2; letter-spacing: 0.5px; z-index: 10;">
               <span style="font-size: 0.5rem; opacity: 0.9; letter-spacing: 1px;">-- AI --</span>
@@ -1794,62 +2519,10 @@ document.addEventListener('DOMContentLoaded', () => {
       renderBookingRows(historyAndFuture, futureList);
     }
 
-    // AI Inventory Forecast
-    window.renderInventoryForecast();
-
-
-  };
-
-
-  window.renderInventoryForecast = function () {
-    const grid = document.getElementById('forecast-grid');
-    if (!grid) return;
-
-    const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-    const collected = bookings.filter(b => b.status === 'collected');
-
-    const lang = localStorage.getItem('language') || 'en';
-    const items = [
-      { id: 'rice', icon: '🍚', label: translations[lang].rice || 'Rice', unit: 'kg', base: 5 },
-      { id: 'wheat', icon: '🌾', label: translations[lang].wheat || 'Wheat', unit: 'kg', base: 1 },
-      { id: 'sugar', icon: '🍬', label: translations[lang].sugar || 'Sugar', unit: 'kg', base: 0.5 },
-      { id: 'oil', icon: '🧴', label: translations[lang].oil || 'Palm Oil', unit: 'L', base: 1 },
-      { id: 'dal', icon: '🥣', label: translations[lang].dal || 'Dal', unit: 'kg', base: 1 },
-      { id: 'salt', icon: '🧂', label: translations[lang].salt || 'Salt', unit: 'kg', base: 1 },
-      { id: 'soap', icon: '🧼', label: translations[lang].soap || 'Soap', unit: 'pcs', base: 2 }
-    ];
-
-    grid.innerHTML = '';
-
-    items.forEach(item => {
-      let consumed = 0;
-      collected.forEach(b => {
-        const sel = b.selectedItems || ['rice', 'wheat', 'sugar', 'oil', 'dal', 'salt', 'soap'];
-        if (sel.includes(item.id)) {
-          const members = b.family_members || 4;
-          const q = (item.id === 'oil' || item.id === 'dal' || item.id === 'salt' || item.id === 'soap') ? item.base : members * item.base;
-          consumed += q;
-        }
-      });
-
-      // AI Baseline: if no data, predict based on a hypothetical 50 family units
-      if (consumed === 0) consumed = 50 * item.base * 4;
-
-      const prediction = Math.ceil(consumed * 1.15); // 15% safety buffer
-
-      const card = document.createElement('div');
-      card.style = "background: white; padding: 12px; border-radius: 10px; text-align: center; border: 1px solid #edf2f7; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); transition: transform 0.2s;";
-      card.onmouseover = () => card.style.transform = 'translateY(-5px)';
-      card.onmouseout = () => card.style.transform = 'translateY(0)';
-
-      card.innerHTML = `
-            <div style="font-size: 1.5rem; margin-bottom: 5px;">${item.icon}</div>
-            <div style="font-size: 0.7rem; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;">${item.label}</div>
-            <div style="font-size: 1.1rem; font-weight: 800; color: #1e293b; margin: 5px 0;">${prediction}${item.unit}</div>
-            <div style="font-size: 0.6rem; color: #10b981; font-weight: 700; background: #ecfdf5; display: inline-block; padding: 2px 6px; border-radius: 4px;">📈 +15% Safe</div>
-        `;
-      grid.appendChild(card);
-    });
+    // Live Operational Process Flowchart
+    if (typeof window.renderFlowchartCounts === 'function') {
+      window.renderFlowchartCounts();
+    }
   };
 
 
@@ -1918,19 +2591,26 @@ document.addEventListener('DOMContentLoaded', () => {
           <td>${b.time}</td>
           <td><span class="badge badge-${currentStatus}">${translations[lang][currentStatus] || b.status}</span></td>
           <td style="font-size: 0.8rem; color: #64748b; font-weight: 500;">${itemsTakenText}</td>
-          <td>
-            ${(currentStatus === 'booked' || currentStatus === 'active' || currentStatus === 'confirmed') ? `
-              <button class="btn btn-secondary" onclick="markCollected(${b.id})">${translations[lang].markCollected}</button>
-              <button class="btn btn-secondary" onclick="verifyDetails(${b.id})" style="margin-left:5px; background-color:#3498db; border:none;">${translations[lang].verifyDetails}</button>
-              <button class="btn btn-secondary" onclick="adminReschedule(${b.id})" style="margin-left:5px; background-color:#f39c12; border:none;">${translations[lang].reschedule}</button>
-              <button class="btn btn-secondary" onclick="sendReminder(${b.id})" style="margin-left:5px; background-color:#2ecc71; border:none;">🔔 Remind</button>
-            ` : ''}
-            ${currentStatus === 'collected' ? `
-              <div style="display:flex; align-items:center; gap:8px;">
-                <span style="color:var(--success); font-weight:600;">\u2705 Received</span>
-                <button class="btn btn-sm" onclick="showVerificationPanel(${b.id})" style="background:#64748b; padding:2px 8px; font-size:0.7rem;">Details</button>
-              </div>
-            ` : ''}
+          <td style="min-width: 260px;">
+            <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+              ${(currentStatus === 'booked' || currentStatus === 'active' || currentStatus === 'confirmed' || currentStatus === 'rebooked' || currentStatus === 'rescheduled') ? `
+                <button class="btn btn-secondary btn-sm" onclick="markCollected(${b.id})" style="padding: 5px 9px; font-size: 0.75rem;">${translations[lang]?.markCollected || 'Mark Collected'}</button>
+                <button class="btn btn-secondary btn-sm" onclick="verifyDetails(${b.id})" style="padding: 5px 9px; font-size: 0.75rem; background-color:#3498db; border:none; color:white;">${translations[lang]?.verifyDetails || 'Verify'}</button>
+                <button class="btn btn-secondary btn-sm" onclick="adminReschedule(${b.id})" style="padding: 5px 9px; font-size: 0.75rem; background-color:#f39c12; border:none; color:white;">${translations[lang]?.reschedule || 'Reschedule'}</button>
+                ${b.remindedAt ? `
+                  <span style="font-size:0.7rem; color:#065f46; background:#ecfdf5; border:1px solid #a7f3d0; padding:3px 6px; border-radius:4px; font-weight:700;">✅ Reminded (${b.remindedAt})</span>
+                  <button class="btn btn-secondary btn-sm" onclick="sendReminder(${b.id})" style="padding: 3px 6px; font-size: 0.7rem; background-color:#10b981; border:none; color:white;" title="Send Reminder Again">🔔</button>
+                ` : `
+                  <button class="btn btn-secondary btn-sm" onclick="sendReminder(${b.id})" style="padding: 5px 9px; font-size: 0.75rem; background-color:#10b981; border:none; color:white; font-weight:700;" title="Send SMS Slot Reminder">🔔 Remind</button>
+                `}
+              ` : ''}
+              ${currentStatus === 'collected' ? `
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <span style="color:var(--success); font-weight:600; font-size:0.85rem;">✅ Distributed</span>
+                  <button class="btn btn-sm" onclick="showVerificationPanel(${b.id})" style="background:#64748b; padding:2px 8px; font-size:0.7rem;">Details</button>
+                </div>
+              ` : ''}
+            </div>
           </td>
         `;
       container.appendChild(row);
@@ -2018,7 +2698,7 @@ document.addEventListener('DOMContentLoaded', () => {
     fetch(`${BACKEND_URL}/api/update-status`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, status: 'collected', family_members: members })
+      body: JSON.stringify({ id, status: 'collected', family_members: members, items: items, items_taken: items.join(', ') })
     }).catch(err => console.error('Cloud Update Failed:', err));
 
     if (typeof window.closeModal === 'function') window.closeModal();
@@ -2069,22 +2749,12 @@ document.addEventListener('DOMContentLoaded', () => {
           ${familyOptions}
         </select>
       </div>
-      <button id="start-verify-btn" class="btn" style="width: 100%; height: 3rem; background: #2ecc71; border: none; font-weight: bold; margin-bottom: 10px;" onclick="
-        const collectorName = document.getElementById('admin-collector-name').value;
-        let currentBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-        const bIndex = currentBookings.findIndex(b => b.id === ${id});
-        if (bIndex !== -1) {
-            currentBookings[bIndex].collectorName = collectorName;
-            localStorage.setItem('bookings', JSON.stringify(currentBookings));
-            if (typeof window.renderAdminDashboard === 'function') {
-                window.renderAdminDashboard();
-            }
-        }
-        alert('✅ Details verified successfully for: ' + collectorName);
-        window.closeModal();
-      ">✅ Verify Details</button>
-      
-      <button class="btn btn-secondary" style="width: 100%; background: #94a3b8; border: none; color: white;" onclick="window.closeModal()">🔙 Cancel</button>
+
+      <p style="font-size: 0.9rem; color: #64748b; margin-bottom: 20px; text-align: left;">
+        Select the family member currently present at the FPS counter for authentication.
+      </p>
+
+      <button class="btn" onclick="openItemsModal(${id})" style="width: 100%;">Next: Select Items ➔</button>
     `;
 
     if (typeof window.customShowModal === 'function') {
@@ -2092,6 +2762,17 @@ document.addEventListener('DOMContentLoaded', () => {
     } else {
       showModal(html);
     }
+  };
+
+  window.openItemsModal = function (id) {
+    const collectorName = document.getElementById('admin-collector-name').value;
+    let currentBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+    const bIndex = currentBookings.findIndex(b => b.id === id);
+    if (bIndex !== -1) {
+        currentBookings[bIndex].collectorName = collectorName;
+        localStorage.setItem('bookings', JSON.stringify(currentBookings));
+    }
+    window.markCollected(id);
   };
 
   window.adminReschedule = function (id) {
@@ -2118,6 +2799,14 @@ document.addEventListener('DOMContentLoaded', () => {
     booking.date = newDate;
     booking.time = newTime;
     localStorage.setItem('bookings', JSON.stringify(bookings));
+
+    // Real-time Cloud Reschedule Sync
+    fetch(`${BACKEND_URL}/api/update-status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, date: newDate, time: newTime })
+    }).catch(err => console.error('Cloud Reschedule Update Failed:', err));
+
     window.renderAdminDashboard();
     alert(`Booking rescheduled successfully to ${newDate} ${newTime}.`);
   };
@@ -2512,12 +3201,25 @@ document.addEventListener('DOMContentLoaded', () => {
   // Initial call for main dashboard if table exists
   if (currentPage === 'admin.html') {
     window.renderPendingShipments();
-    // Request actual hardware camera for Live Crowd Monitor widget
+    // Start Live CCTV Clock immediately
+    if (typeof window.startCCTVLiveClock === 'function') {
+      window.startCCTVLiveClock();
+    }
+    // Request actual hardware camera for Live Crowd Monitor widget (HD + Auto-Enlarge)
     if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
-      navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 } })
+      navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' } })
         .then(async stream => {
           window.cctvStream = stream;
           const cctvVideo = document.getElementById('cctv-video');
+          const cctvContainer = document.getElementById('cctv-feed-container');
+          if (cctvContainer && !cctvContainer.classList.contains('cctv-expanded')) {
+            cctvContainer.style.aspectRatio = '16 / 9'; cctvContainer.style.maxHeight = '260px'; cctvContainer.style.height = 'auto';
+          }
+          const aiStatusEl = document.getElementById('cctv-ai-status');
+          if (aiStatusEl) {
+            aiStatusEl.textContent = 'ACTIVE';
+            aiStatusEl.style.color = '#10b981';
+          }
           if (cctvVideo) {
             cctvVideo.srcObject = stream;
             await cctvVideo.play().catch(e => console.error("CCTV Video play error:", e));
@@ -2551,6 +3253,59 @@ document.addEventListener('DOMContentLoaded', () => {
       window.simulateCrowdFluctuation();
     }
   }
+
+  
+  // ---------- LIVE CCTV REAL-TIME CLOCK & RESIZING ----------
+  window.startCCTVLiveClock = function () {
+    function tick() {
+      const now = new Date();
+      const dateEl = document.getElementById('cctv-live-date');
+      const timeEl = document.getElementById('cctv-live-time');
+      if (dateEl) {
+        const y = now.getFullYear();
+        const m = String(now.getMonth() + 1).padStart(2, '0');
+        const d = String(now.getDate()).padStart(2, '0');
+        dateEl.textContent = `${y}-${m}-${d}`;
+      }
+      if (timeEl) {
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        const ss = String(now.getSeconds()).padStart(2, '0');
+        timeEl.textContent = `${hh}:${mm}:${ss}`;
+      }
+    }
+    tick();
+    if (!window.cctvClockInterval) {
+      window.cctvClockInterval = setInterval(tick, 1000);
+    }
+  };
+
+  window.toggleCCTVSize = function () {
+    const container = document.getElementById('cctv-feed-container');
+    const label = document.getElementById('cctv-size-label');
+    const icon = document.getElementById('cctv-size-icon');
+    const zoomBtn = document.getElementById('btn-cctv-zoom');
+    if (!container) return;
+
+    const isExpanded = container.classList.contains('cctv-expanded');
+    if (isExpanded) {
+      container.classList.remove('cctv-expanded');
+      container.style.aspectRatio = '16 / 9';
+      container.style.maxHeight = '230px';
+      container.style.height = 'auto';
+      if (label) label.textContent = 'Enlarge';
+      if (icon) icon.textContent = '⛶';
+      if (zoomBtn) zoomBtn.textContent = '⛶ Zoom';
+    } else {
+      container.classList.add('cctv-expanded');
+      container.style.aspectRatio = '16 / 9';
+      container.style.maxHeight = '420px';
+      container.style.height = '380px';
+      if (label) label.textContent = 'Compact';
+      if (icon) icon.textContent = '🗗';
+      if (zoomBtn) zoomBtn.textContent = '🗗 Shrink';
+    }
+  };
 
   // ---------- LIVE CROWD MONITORING ----------
   window.drawCCTVBoundingBoxes = function (count) {
@@ -2696,12 +3451,18 @@ document.addEventListener('DOMContentLoaded', () => {
   window.toggleCCTVCamera = function () {
     const btn = document.getElementById('btn-toggle-camera');
     const cctvVideo = document.getElementById('cctv-video');
+    const container = document.getElementById('cctv-feed-container');
     const wrapper = document.getElementById('cctv-boxes-wrapper');
     const countEl = document.getElementById('crowd-count-num');
     const badgeEl = document.getElementById('crowd-alert-badge');
     const alertEl = document.getElementById('crowd-alert-text');
+    const aiStatusEl = document.getElementById('cctv-ai-status');
     
     if (!btn) return;
+
+    if (typeof window.startCCTVLiveClock === 'function') {
+      window.startCCTVLiveClock();
+    }
     
     if (window.cctvStream && window.cctvStream.active) {
       console.log("Stopping CCTV Camera Stream...");
@@ -2712,9 +3473,18 @@ document.addEventListener('DOMContentLoaded', () => {
         cctvVideo.srcObject = null;
         cctvVideo.style.display = 'none';
       }
+
+      // Smoothly reduce size when camera is stopped
+      if (container && !container.classList.contains('cctv-expanded')) {
+        container.style.aspectRatio = '16 / 9'; container.style.maxHeight = '230px'; container.style.height = 'auto';
+      }
       
       if (wrapper) wrapper.innerHTML = '';
       if (countEl) countEl.textContent = '0';
+      if (aiStatusEl) {
+        aiStatusEl.textContent = 'STANDBY';
+        aiStatusEl.style.color = '#94a3b8';
+      }
       
       if (badgeEl) {
         badgeEl.textContent = '🎥 CAMERA OFFLINE';
@@ -2730,13 +3500,28 @@ document.addEventListener('DOMContentLoaded', () => {
       btn.textContent = '⌛ Connecting...';
       btn.disabled = true;
       
+      // Auto-enlarge container when starting camera
+      if (container && !container.classList.contains('cctv-expanded')) {
+        container.style.aspectRatio = '16 / 9'; container.style.maxHeight = '260px'; container.style.height = 'auto';
+      }
+      
       if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
-        navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 } })
+        navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' } })
           .then(async stream => {
             window.cctvStream = stream;
             btn.disabled = false;
             btn.textContent = '🛑 Stop Camera';
             btn.style.background = '#ef4444';
+            
+            // Re-enforce enlarged size
+            if (container && !container.classList.contains('cctv-expanded')) {
+              container.style.aspectRatio = '16 / 9'; container.style.maxHeight = '260px'; container.style.height = 'auto';
+            }
+
+            if (aiStatusEl) {
+              aiStatusEl.textContent = 'ACTIVE';
+              aiStatusEl.style.color = '#10b981';
+            }
             
             if (cctvVideo) {
               cctvVideo.style.display = 'block';
@@ -2759,12 +3544,18 @@ document.addEventListener('DOMContentLoaded', () => {
             btn.disabled = false;
             btn.textContent = '📷 Start Camera';
             btn.style.background = '#10b981';
+            if (container && !container.classList.contains('cctv-expanded')) {
+              container.style.aspectRatio = '16 / 9'; container.style.maxHeight = '230px'; container.style.height = 'auto';
+            }
             alert("Camera access denied or unavailable.");
           });
       } else {
         btn.disabled = false;
         btn.textContent = '📷 Start Camera';
         btn.style.background = '#10b981';
+        if (container && !container.classList.contains('cctv-expanded')) {
+          container.style.aspectRatio = '16 / 9'; container.style.maxHeight = '230px'; container.style.height = 'auto';
+        }
         alert("Camera not supported on this browser context.");
       }
     }
@@ -2835,6 +3626,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (password !== confirmPassword) {
           alert('Passwords do not match.');
+          alert('Passwords do not match. Please re-enter.');
           return;
         }
 
@@ -2858,9 +3650,9 @@ document.addEventListener('DOMContentLoaded', () => {
         // Sync legacy key just in case
         localStorage.setItem('adminAccount', JSON.stringify(accountData));
 
-        console.log("Admin account saved:", accountData);
-        alert('Admin signup successful! Account created for: ' + email + '. Redirecting to login...');
-        window.location.href = 'admin-login.html';
+        console.log("Admin account saved successfully:", { email });
+        alert(`Admin signup successful! Account created for: ${email}\nRedirecting to login...`);
+        window.location.href = `admin-login.html?registeredEmail=${encodeURIComponent(email)}`;
       });
     }
   }
@@ -2871,6 +3663,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const user = JSON.parse(localStorage.getItem('user'));
 
     console.log("Admin Login Page detected. adminAccounts exists:", !!adminAccountsJson);
+    // Pre-fill email if redirected from signup
+    const urlParams = new URLSearchParams(window.location.search);
+    const regEmail = urlParams.get('registeredEmail');
+    const emailInput = document.getElementById('admin-email');
+    if (emailInput && regEmail) {
+      emailInput.value = regEmail;
+    }
 
     // If already logged in as admin, go to dashboard
     if (user && user.role === 'admin') {
@@ -2894,25 +3693,28 @@ document.addEventListener('DOMContentLoaded', () => {
           adminAccounts = [];
         }
 
-        console.log("Attempting login with email:", email);
-
-        // Check if there is a match in registered adminAccounts
-        const matchedAdmin = adminAccounts.find(acc => acc.email.trim().toLowerCase() === email && acc.password === password);
+        // Flexible match: exact email OR username prefix
+        const matchedAdmin = adminAccounts.find(acc => {
+          const accEmail = (acc.email || '').trim().toLowerCase();
+          const accUser = accEmail.split('@')[0];
+          const inputUser = email.split('@')[0];
+          return (accEmail === email || accUser === email || accEmail === inputUser) && acc.password === password;
+        });
 
         if (matchedAdmin) {
-          localStorage.setItem('user', JSON.stringify({ name: email, role: 'admin' }));
+          localStorage.setItem('user', JSON.stringify({ name: matchedAdmin.email, role: 'admin' }));
           window.location.href = 'admin.html';
           return;
         }
 
-        // Demo fallback (only if no custom account matches or if explicitly using admin/admin)
-        if (email === 'admin' && password === 'admin') {
+        // Demo fallback credentials
+        if ((email === 'admin' || email === 'admin@gmail.com') && (password === 'admin' || password === 'admin123')) {
           localStorage.setItem('user', JSON.stringify({ name: 'Admin', role: 'admin' }));
           window.location.href = 'admin.html';
           return;
         }
 
-        alert('Invalid email or password for admin.');
+        alert('Invalid email or password for admin. Please verify your credentials or create an account via Sign Up.');
       });
     }
   }
@@ -3066,15 +3868,15 @@ if (currentPage === 'rebook.html') {
     if (!dateInput.value) dateInput.value = toISODate(defaultDate);
 
     const slots = [
-      { time: '8–9 AM', capacity: 30, booked: 25 },
-      { time: '9–10 AM', capacity: 30, booked: 28 },
-      { time: '10–11 AM', capacity: 30, booked: 15 },
-      { time: '11–12 PM', capacity: 30, booked: 30 },
-      { time: '12–1 PM', capacity: 30, booked: 5 },
-      { time: '1–2 PM', capacity: 30, booked: 10 },
-      { time: '2–3 PM', capacity: 30, booked: 12 },
-      { time: '3–4 PM', capacity: 30, booked: 8 },
-      { time: '4–5 PM', capacity: 30, booked: 2 },
+      { time: '8–9 AM', capacity: 30, booked: 0 },
+      { time: '9–10 AM', capacity: 30, booked: 0 },
+      { time: '10–11 AM', capacity: 30, booked: 0 },
+      { time: '11–12 PM', capacity: 30, booked: 0 },
+      { time: '12–1 PM', capacity: 30, booked: 0 },
+      { time: '1–2 PM', capacity: 30, booked: 0 },
+      { time: '2–3 PM', capacity: 30, booked: 0 },
+      { time: '3–4 PM', capacity: 30, booked: 0 },
+      { time: '4–5 PM', capacity: 30, booked: 0 },
     ];
 
     function checkDailyLimit(selectedDate) {

@@ -33,9 +33,11 @@ body {
 }
 
 .container {
-  max-width: 1200px;
+  max-width: 1440px;
+  width: 100%;
   margin: 0 auto;
-  padding: 2rem;
+  padding: 1.5rem clamp(1rem, 2vw, 2rem);
+  box-sizing: border-box;
 }
 
 /* Header */
@@ -53,13 +55,12 @@ header {
 }
 
 .logo {
-  font-size: 1.5rem;
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  background: linear-gradient(to right, #818cf8, #c084fc);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  display: inline-block;
+  min-height: 1.5rem;
+  visibility: hidden !important;
+  font-size: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 .language-switcher {
@@ -308,27 +309,36 @@ header {
   }
 }
 
-/* Admin Layout Grid */
+/* Admin Layout Grid - Responsive & Zero Horizontal Overflow */
 .admin-grid {
   display: flex;
-  gap: 2rem;
+  gap: 1.5rem;
   align-items: flex-start;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .admin-main {
-  flex: 2.5;
+  flex: 1 1 0;
+  min-width: 0; /* Critical: allows content to shrink properly without pushing sidebar */
+  max-width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 2rem;
+  gap: 1.5rem;
+  box-sizing: border-box;
 }
 
 .admin-sidebar {
-  flex: 1;
+  flex: 0 0 310px;
+  width: 310px;
+  max-width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2rem;
+  gap: 1.5rem;
   position: sticky;
-  top: 100px;
+  top: 85px;
+  box-sizing: border-box;
 }
 
 .stats-vertical {
@@ -341,18 +351,50 @@ header {
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  padding: 1.25rem;
+  box-sizing: border-box;
+  border-radius: 20px;
 }
 
 .actions-grid {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .actions-grid .btn {
   width: 100%;
-  justify-content: flex-start;
-  padding: 1rem;
+  min-width: 0;
+  padding: 0.65rem 0.45rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-align: center;
+  justify-content: center;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.25;
+  border-radius: 10px;
+  box-sizing: border-box;
+}
+
+@media (max-width: 1080px) {
+  .admin-grid {
+    flex-direction: column;
+  }
+  .admin-main {
+    width: 100%;
+  }
+  .admin-sidebar {
+    width: 100%;
+    flex: 1 1 auto;
+    position: static;
+    top: auto;
+  }
+  .actions-grid {
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)) !important;
+  }
 }
 
 .stat-card {
@@ -1337,4 +1379,26 @@ tr:hover td {
 /* Blinking REC Dot for CCTV Simulation */
 @keyframes blinker {
   50% { opacity: 0; }
+}
+
+@keyframes pulse {
+  0% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.05); opacity: 0.75; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.live-pulse-badge {
+  display: inline-flex;
+  align-items: center;
+  animation: pulse 2s infinite ease-in-out;
+}
+
+.slot-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 0.75rem;
+  font-weight: 700;
 }

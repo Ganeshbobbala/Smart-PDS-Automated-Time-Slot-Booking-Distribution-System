@@ -1,10 +1,10 @@
-require('dotenv').config();
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '.env') });
 const { createClient } = require('@supabase/supabase-js');
 const fs = require('fs');
-const path = require('path');
 
-const supabaseUrl = process.env.SUPABASE_URL;
-const supabaseKey = process.env.SUPABASE_KEY;
+const supabaseUrl = process.env.SUPABASE_URL || 'https://uegiykwwyeanngwkznjp.supabase.co';
+const supabaseKey = process.env.SUPABASE_KEY || 'sb_publishable_0O_ih2IfZzLVJ8tCO6CR4A_wQsqgeQe';
 const supabase = createClient(supabaseUrl, supabaseKey);
 
 class SmsService {

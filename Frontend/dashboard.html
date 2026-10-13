@@ -11,7 +11,7 @@
 
 <body>
   <header>
-    <div class="logo" data-i18n="appName">Smart PDS: Automated Time-Slot Booking & Distribution System</div>
+    <div class="logo" data-i18n="appName"></div>
     <div>
       <span id="user-name"></span>
       <button id="logout-btn" class="btn-logout" data-i18n="logout">Logout</button>
@@ -39,13 +39,96 @@
 
   <div class="container">
 
-    <div class="card glass-card animate-fade-in-up" style="text-align:center; padding: 2rem;">
+    <div class="card glass-card animate-fade-in-up" style="text-align:center; padding: 2rem; margin-bottom: 2rem;">
       <h2 style="font-size: 2rem; font-weight: 800; color: #1e293b; margin: 0;">
         <span data-i18n="welcome">Namaste</span>, <span id="display-name"></span> 🙏
       </h2>
     </div>
 
-    <div class="card animate-fade-in-up animate-delay-1" style="margin-bottom: 2rem;">
+    <!-- Real-time Active Time Slot Banner -->
+    <div id="active-slot-banner"></div>
+
+    <!-- Real-Time Time Slots Availability & Instant Booking (Hidden by default until 'Book Slot' is clicked) -->
+    <div class="card glass-card animate-fade-in-up animate-delay-1" id="dashboard-slots-section" style="display: none; margin-bottom: 2rem; border-top: 4px solid var(--primary);">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem;">
+        <div>
+          <h3 style="margin: 0; display: flex; align-items: center; gap: 10px; color: #1e293b; font-size: 1.35rem; font-weight: 800;">
+            🕒 <span data-i18n="realTimeSlots">Real-Time Time Slots & Availability</span>
+            <span class="live-pulse-badge" style="background: #10b981; color: white; font-size: 0.7rem; padding: 3px 10px; border-radius: 20px; font-weight: 700; letter-spacing: 0.5px;">● LIVE</span>
+          </h3>
+          <p style="margin: 4px 0 0 0; font-size: 0.85rem; color: #64748b;">
+            Live crowd monitoring, AI wait-time estimation & instant slot booking
+          </p>
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <div style="display: flex; align-items: center; gap: 8px; background: #f8fafc; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--border);">
+            <label for="dashboard-slot-date" style="font-size: 0.85rem; font-weight: 700; color: #334155; margin-bottom: 0;" data-i18n="selectDate">Select Date:</label>
+            <input type="date" id="dashboard-slot-date" style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 10px; font-size: 0.9rem; background: white; font-weight: 600; color: #1e293b; cursor: pointer;">
+          </div>
+          <button type="button" onclick="closeDashboardSlotsSection()" class="btn btn-secondary" style="background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; padding: 8px 14px; font-size: 0.85rem; border-radius: 8px; cursor: pointer; font-weight: 600;">✕ Close</button>
+        </div>
+      </div>
+
+      <!-- Quick Summary Status Pills -->
+      <div id="dashboard-slots-summary" style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 1.25rem; font-size: 0.85rem;"></div>
+
+      <!-- Paused bookings alert if active -->
+      <div id="dashboard-pause-banner" style="display: none; background: #ef4444; color: white; padding: 1rem; border-radius: 10px; margin-bottom: 1rem; font-weight: 600;">
+        ⚠️ Notice: Bookings are temporarily paused by administration due to high demand or technical maintenance.
+      </div>
+
+      <!-- Real-Time Time Slots Grid -->
+      <div id="dashboard-slots-grid" class="slot-list" style="margin-top: 0;"></div>
+
+      <!-- Quick Booking Drawer / Panel (shown on slot click) -->
+      <div id="dashboard-quick-panel" style="display: none; margin-top: 1.5rem; background: #f8fafc; border: 2px solid var(--primary); border-radius: 12px; padding: 1.5rem; box-shadow: 0 4px 15px rgba(79, 70, 229, 0.08);">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
+          <div>
+            <h4 style="margin: 0; color: var(--primary); font-size: 1.15rem; font-weight: 800;">⚡ Quick Book Time Slot</h4>
+            <p id="dashboard-selected-slot-info" style="margin: 4px 0 0 0; font-size: 0.9rem; color: #475569;"></p>
+          </div>
+          <button type="button" onclick="closeDashboardQuickPanel()" style="background: none; border: none; font-size: 1.4rem; color: #64748b; cursor: pointer; padding: 0 6px;">✕</button>
+        </div>
+
+        <div style="margin-bottom: 1rem;">
+          <label style="font-weight: 700; font-size: 0.85rem; color: #334155; margin-bottom: 0.5rem; display: block;">Select Items to Collect:</label>
+          <div id="dashboard-items-checkboxes" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px;">
+            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; background: white; padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; cursor: pointer;">
+              <input type="checkbox" name="dash_items" value="rice" checked style="width: auto;"> 🍚 Rice
+            </label>
+            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; background: white; padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; cursor: pointer;">
+              <input type="checkbox" name="dash_items" value="wheat" checked style="width: auto;"> 🌾 Wheat
+            </label>
+            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; background: white; padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; cursor: pointer;">
+              <input type="checkbox" name="dash_items" value="sugar" checked style="width: auto;"> 🍬 Sugar
+            </label>
+            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; background: white; padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; cursor: pointer;">
+              <input type="checkbox" name="dash_items" value="oil" checked style="width: auto;"> 🧴 Oil
+            </label>
+            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; background: white; padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; cursor: pointer;">
+              <input type="checkbox" name="dash_items" value="dal" checked style="width: auto;"> 🥣 Dal
+            </label>
+            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; background: white; padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; cursor: pointer;">
+              <input type="checkbox" name="dash_items" value="salt" checked style="width: auto;"> 🧂 Salt
+            </label>
+            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; background: white; padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; cursor: pointer;">
+              <input type="checkbox" name="dash_items" value="soap" checked style="width: auto;"> 🧼 Soap
+            </label>
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+          <button id="dashboard-confirm-book-btn" class="btn" style="flex: 1; min-width: 200px; background: var(--success); font-weight: 700; font-size: 1rem; padding: 12px 20px;" onclick="confirmDashboardBooking()">
+            ✅ Confirm & Book My Slot
+          </button>
+          <button id="dashboard-open-full-book-btn" class="btn btn-secondary" style="background: white; border: 1px solid #cbd5e1; color: #475569; font-weight: 600;" onclick="goToFullBookingPage()">
+            📄 Open Full Booking Page ➔
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card animate-fade-in-up animate-delay-2" style="margin-bottom: 2rem;">
       <h3 data-i18n="familyDetails">Family Details</h3>
       <ul class="family-list" id="family-list"
         style="display: flex; flex-direction: column; gap: 0.5rem; list-style: none; padding: 0;"></ul>
@@ -56,6 +139,22 @@
       <div class="stats-cards" id="quota-grid"
         style="display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 1rem;">
       </div>
+    </div>
+
+    <!-- Main Navigation Action Buttons (Placed Below Items) -->
+    <div class="btn-group animate-fade-in-up animate-delay-3" style="margin-bottom: 2rem; display: flex; justify-content: center; gap: 14px; flex-wrap: wrap;">
+      <button type="button" onclick="openDashboardSlotsSection('new')" class="btn" style="background: var(--primary); color: white; font-weight: 700; border-radius: 12px; padding: 12px 24px; cursor: pointer; box-shadow: 0 4px 14px rgba(79, 70, 229, 0.25); border: none; font-size: 0.95rem;">
+        📅 <span data-i18n="bookSlot">Book Slot</span>
+      </button>
+      <a href="wallet.html" class="btn" style="background: linear-gradient(135deg, #4f46e5, #7c3aed); color: white; font-weight: 700; border-radius: 12px; padding: 12px 24px; box-shadow: 0 4px 14px rgba(124, 58, 237, 0.25); text-decoration: none; font-size: 0.95rem;">
+        🪪 Digital Wallet
+      </a>
+      <a href="rebook.html" class="btn btn-secondary" style="background: #f59e0b; color: white; font-weight: 700; border-radius: 12px; padding: 12px 24px; box-shadow: 0 4px 14px rgba(245, 158, 11, 0.25); text-decoration: none; font-size: 0.95rem; border: none;">
+        🔄 <span data-i18n="rebookMissed">Missed Slot? Re-book</span>
+      </a>
+      <button type="button" onclick="showCustomerReportModal()" class="btn" style="background: #3b82f6; color: white; font-weight: 700; border-radius: 12px; padding: 12px 24px; cursor: pointer; box-shadow: 0 4px 14px rgba(59, 130, 246, 0.25); border: none; font-size: 0.95rem;">
+        📊 Reports
+      </button>
     </div>
 
     <div class="card animate-fade-in-up animate-delay-3">
@@ -75,14 +174,6 @@
       </table>
     </div>
 
-    <div class="btn-group animate-fade-in-up animate-delay-4" style="margin-top: 2rem;">
-      <a href="booking.html" class="btn" data-i18n="bookSlot">Book Slot</a>
-      <a href="wallet.html" class="btn" style="background: linear-gradient(135deg, #4f46e5, #7c3aed);">🪪 Digital
-        Wallet</a>
-      <a href="rebook.html" class="btn btn-secondary" data-i18n="rebookMissed" style="background: var(--accent);">Missed
-        Slot? Re-book</a>
-      <button onclick="showCustomerReportModal()" class="btn" style="background: #3b82f6;">📊 Reports</button>
-    </div>
     <!-- Map section removed -->
 
     <div class="card glass-card animate-fade-in-up animate-delay-5" style="margin-top: 40px;">
@@ -105,8 +196,8 @@
   </div>
 
   <script src="qrcode.min.js"></script>
-  <script src="translations.js"></script>
-  <script src="main.js"></script>
+  <script src="translations.js?v=clean_blank"></script>
+  <script src="main.js?v=clean_blank"></script>
 
   <!-- AI Chatbot Widget -->
   <div id="ai-chatbot" class="chatbot-collapsed">

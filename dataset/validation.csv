@@ -1,0 +1,9 @@
+validation,result
+AP families,500
+Telangana families,500
+Tamil Nadu families,500
+Total unique cards,1500
+Total members,6460
+Duplicate cards between families,0
+One HEAD per family,PASS
+All members linked,PASS
