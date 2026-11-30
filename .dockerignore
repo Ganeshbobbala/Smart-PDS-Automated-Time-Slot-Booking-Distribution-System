@@ -10,6 +10,10 @@ __pycache__
 node_modules
 **/node_modules
 landing/dist
+vercel-dist
+.vercel
+vercel.json
+scripts/build_vercel.js
 **/*.log
 Backend/*.txt
 Backend/*.json

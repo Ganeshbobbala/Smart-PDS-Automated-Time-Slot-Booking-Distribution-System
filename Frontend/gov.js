@@ -143,7 +143,9 @@ window.updateGovHierarchy = function(level) {
   }
 };
 
-const BACKEND_URL = window.location.protocol === 'file:' ? 'http://localhost:5000' : window.location.origin;
+const BACKEND_URL = typeof window.resolveSmartPdsBackendUrl === 'function'
+  ? window.resolveSmartPdsBackendUrl()
+  : (window.location.protocol === 'file:' ? 'http://localhost:5000' : window.location.origin);
 
 function escapeHtml(value) {
   return String(value ?? '')

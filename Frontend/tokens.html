@@ -125,9 +125,12 @@
         KINDLY MAINTAIN SOCIAL DISTANCING & KEEP YOUR QR CODE READY
     </div>
 
+    <script src="config.js"></script>
     <script src="translations.js"></script>
     <script>
-        const BACKEND_URL = window.location.protocol === 'file:' ? 'http://localhost:5000' : window.location.origin;
+        const BACKEND_URL = typeof window.resolveSmartPdsBackendUrl === 'function'
+          ? window.resolveSmartPdsBackendUrl()
+          : (window.location.protocol === 'file:' ? 'http://localhost:5000' : window.location.origin);
         const socket = io(BACKEND_URL);
 
         socket.on('init-data', (data) => {

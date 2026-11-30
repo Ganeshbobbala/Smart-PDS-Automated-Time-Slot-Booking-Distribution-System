@@ -70,7 +70,9 @@ if ('serviceWorker' in navigator) {
 window.addEventListener('online', () => updateOfflineStatus(true));
 window.addEventListener('offline', () => updateOfflineStatus(false));
 
-const BACKEND_URL = window.location.protocol === 'file:' ? 'http://localhost:5000' : window.location.origin;
+const BACKEND_URL = typeof window.resolveSmartPdsBackendUrl === 'function'
+  ? window.resolveSmartPdsBackendUrl()
+  : (window.location.protocol === 'file:' ? 'http://localhost:5000' : window.location.origin);
 let socket;
 
 function getLocalISODate(d = new Date()) {

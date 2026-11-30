@@ -1,0 +1,38 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm ci --prefix landing",
+  "buildCommand": "npm run build:vercel",
+  "outputDirectory": "vercel-dist",
+  "cleanUrls": false,
+  "redirects": [
+    {
+      "source": "/landing",
+      "destination": "/landing/",
+      "permanent": true
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/Frontend/:path*",
+      "destination": "/:path*"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "Permissions-Policy", "value": "camera=(self), microphone=()" }
+      ]
+    },
+    {
+      "source": "/(sw.js|config.js)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache" }
+      ]
+    }
+  ]
+}

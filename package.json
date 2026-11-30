@@ -5,13 +5,14 @@
   "scripts": {
     "dev": "npm run dev --prefix Backend",
     "start": "node Backend/server.js",
-    "check": "npm run check --prefix Backend",
+    "check": "npm run check --prefix Backend && node --check scripts/build_vercel.js && node --check Frontend/config.js",
     "test": "npm test --prefix Backend",
     "db:setup": "npm run db:setup --prefix Backend",
     "db:check": "npm run db:check --prefix Backend",
     "prod:preflight": "npm run preflight --prefix Backend",
     "lint:landing": "npm run lint --prefix landing",
     "build:landing": "npm run build --prefix landing",
+    "build:vercel": "npm run build:landing && node scripts/build_vercel.js",
     "prod:verify": "npm run check && npm test && npm run lint:landing && npm run build:landing && npm run prod:preflight"
   },
   "dependencies": {

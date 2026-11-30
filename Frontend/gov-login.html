@@ -130,8 +130,11 @@
     <a href="index.html" class="back-link">← Return to Main Page</a>
   </div>
 
+  <script src="config.js"></script>
   <script>
-    const BACKEND_URL = window.location.protocol === 'file:' ? 'http://localhost:5000' : window.location.origin;
+    const BACKEND_URL = typeof window.resolveSmartPdsBackendUrl === 'function'
+      ? window.resolveSmartPdsBackendUrl()
+      : (window.location.protocol === 'file:' ? 'http://localhost:5000' : window.location.origin);
 
     if (localStorage.getItem('govLoggedIn') === 'true' && localStorage.getItem('govToken')) {
       window.location.href = 'gov.html';
