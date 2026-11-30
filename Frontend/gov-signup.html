@@ -124,6 +124,10 @@
         <label for="gov-password">Secure Password</label>
         <input type="password" id="gov-password" placeholder="••••••••" required>
       </div>
+      <div class="form-group">
+        <label for="gov-invite-code">Invite Code <span style="font-weight:400;color:#64748b;font-size:0.8rem;">(Required in production)</span></label>
+        <input type="password" id="gov-invite-code" placeholder="Enter authorization invite code">
+      </div>
       <button type="submit" class="btn-login">Register Account 📝</button>
     </form>
     
@@ -135,32 +139,41 @@
   </div>
 
   <script>
-    document.getElementById('gov-signup-form').addEventListener('submit', function(e) {
+    const BACKEND_URL = window.location.protocol === 'file:' ? 'http://localhost:5000' : window.location.origin;
+
+    document.getElementById('gov-signup-form').addEventListener('submit', async function(e) {
       e.preventDefault();
-      const name = document.getElementById('gov-name').value;
+      const name = document.getElementById('gov-name').value.trim();
       const email = document.getElementById('gov-email').value.trim().toLowerCase();
-      const pass = document.getElementById('gov-password').value;
+      const password = document.getElementById('gov-password').value;
+      const inviteCode = (document.getElementById('gov-invite-code')?.value || '').trim();
       const errorMsg = document.getElementById('error-msg');
-      
-      let govUsers = JSON.parse(localStorage.getItem('govUsers') || '[]');
-      
-      // Check if email already exists
-      const existingUser = govUsers.find(u => u.email.trim().toLowerCase() === email);
-      if (existingUser) {
+      errorMsg.style.display = 'none';
+
+      if (password.length < 6) {
+        errorMsg.textContent = 'Password must be at least 6 characters.';
         errorMsg.style.display = 'block';
         return;
       }
-      
-      // Create new user
-      govUsers.push({
-        name: name,
-        email: email,
-        password: pass
-      });
-      localStorage.setItem('govUsers', JSON.stringify(govUsers));
-      
-      alert("Registration successful! Please login with your credentials.");
-      window.location.href = 'gov-login.html';
+
+      try {
+        const res = await fetch(`${BACKEND_URL}/api/auth/gov/signup`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, email, password, ...(inviteCode ? { inviteCode } : {}) })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          errorMsg.textContent = data.error || 'Registration failed.';
+          errorMsg.style.display = 'block';
+          return;
+        }
+        alert('Registration successful! Please login with your credentials.');
+        window.location.href = 'gov-login.html';
+      } catch (err) {
+        errorMsg.textContent = 'Unable to reach registration server.';
+        errorMsg.style.display = 'block';
+      }
     });
   </script>
 </body>

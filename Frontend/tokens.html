@@ -127,13 +127,29 @@
 
     <script src="translations.js"></script>
     <script>
-        const socket = io('http://localhost:5000');
+        const BACKEND_URL = window.location.protocol === 'file:' ? 'http://localhost:5000' : window.location.origin;
+        const socket = io(BACKEND_URL);
 
         socket.on('init-data', (data) => {
-            if (data.bookings) {
+            if (Array.isArray(data.tokens)) {
+                localStorage.setItem('publicTokens', JSON.stringify(data.tokens));
+            } else if (Array.isArray(data.bookings)) {
                 localStorage.setItem('bookings', JSON.stringify(data.bookings));
-                updateTokens();
             }
+            if (data.currentToken) {
+                localStorage.setItem('currentToken', data.currentToken);
+            }
+            updateTokens();
+        });
+
+        socket.on('token-queue-update', (tokenSummary) => {
+            if (!tokenSummary || !tokenSummary.id) return;
+            const tokens = JSON.parse(localStorage.getItem('publicTokens') || '[]');
+            const idx = tokens.findIndex(t => String(t.id) === String(tokenSummary.id));
+            if (idx !== -1) tokens[idx] = { ...tokens[idx], ...tokenSummary };
+            else tokens.push(tokenSummary);
+            localStorage.setItem('publicTokens', JSON.stringify(tokens));
+            updateTokens();
         });
 
         socket.on('new-booking', (booking) => {
@@ -157,6 +173,7 @@
 
         socket.on('token-update', (data) => {
             if (data && data.currentToken) {
+                localStorage.setItem('currentToken', data.currentToken);
                 document.getElementById('serving-token').textContent = 'T-' + String(data.currentToken).padStart(3, '0');
             }
             updateTokens();
@@ -164,18 +181,20 @@
 
         socket.on('token-updated', (token) => {
             if (token) {
+                localStorage.setItem('currentToken', token);
                 document.getElementById('serving-token').textContent = 'T-' + String(token).padStart(3, '0');
             }
             updateTokens();
         });
 
         function updateTokens() {
-            // Fetch latest from local (which is synced via socket)
-            const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-            const today = new Date().toISOString().split('T')[0];
-            let todayBooked = bookings.filter(b => b.date === today && (b.status === 'booked' || b.status === 'active' || b.status === 'confirmed' || b.status === 'rebooked'));
+            const publicTokens = JSON.parse(localStorage.getItem('publicTokens') || '[]');
+            const bookings = publicTokens.length > 0 ? publicTokens : JSON.parse(localStorage.getItem('bookings') || '[]');
+            const now = new Date();
+            const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+            let todayBooked = bookings.filter(b => b.date === today && (b.status === 'booked' || b.status === 'active' || b.status === 'confirmed' || b.status === 'rebooked' || b.status === 'rescheduled'));
             if (todayBooked.length === 0) {
-                todayBooked = bookings.filter(b => (b.status === 'booked' || b.status === 'active' || b.status === 'confirmed' || b.status === 'rebooked'));
+                todayBooked = bookings.filter(b => (b.status === 'booked' || b.status === 'active' || b.status === 'confirmed' || b.status === 'rebooked' || b.status === 'rescheduled'));
             }
 
             if (todayBooked.length > 0) {
@@ -183,12 +202,17 @@
                 if (currentToken) {
                     document.getElementById('serving-token').textContent = 'T-' + String(currentToken).padStart(3, '0');
                 } else {
-                    document.getElementById('serving-token').textContent = 'T-' + todayBooked[0].id.toString().slice(-3);
+                    const firstShort = todayBooked[0].shortId || String(todayBooked[0].id).slice(-3);
+                    document.getElementById('serving-token').textContent = 'T-' + firstShort;
                 }
                 if (todayBooked.length > 1) {
-                    document.getElementById('next-token').textContent = 'T-' + todayBooked[1].id.toString().slice(-3);
+                    const nextShort = todayBooked[1].shortId || String(todayBooked[1].id).slice(-3);
+                    document.getElementById('next-token').textContent = 'T-' + nextShort;
                     const upcoming = todayBooked.slice(2, 5);
-                    const upcomingHtml = upcoming.map(b => `<span class="next-token">T-${b.id.toString().slice(-3)}</span>`).join('');
+                    const upcomingHtml = upcoming.map(b => {
+                        const sId = String(b.shortId || String(b.id).slice(-3)).replace(/[^a-zA-Z0-9_-]/g, '');
+                        return `<span class="next-token">T-${sId}</span>`;
+                    }).join('');
                     document.getElementById('upcoming-tokens').innerHTML = upcomingHtml || '<span class="next-token">No more tokens</span>';
                 } else {
                     document.getElementById('next-token').textContent = '--';
@@ -201,6 +225,7 @@
             }
         }
 
+        updateTokens();
         // Periodic backup refresh
         setInterval(updateTokens, 10000);
     </script>

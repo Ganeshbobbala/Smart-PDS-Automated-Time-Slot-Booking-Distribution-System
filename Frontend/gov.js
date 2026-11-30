@@ -52,6 +52,24 @@ Object.keys(stateDistricts).forEach(state => {
 });
 
 document.addEventListener('DOMContentLoaded', () => {
+  // Verify gov token with backend
+  const token = localStorage.getItem('govToken') || '';
+  if (!token) {
+    window.location.href = 'gov-login.html';
+    return;
+  }
+
+  fetch(`${BACKEND_URL}/api/auth/me`, {
+    headers: { 'Authorization': `Bearer ${token}` }
+  }).then(res => {
+    if (!res.ok) {
+      localStorage.removeItem('govLoggedIn');
+      localStorage.removeItem('govToken');
+      localStorage.removeItem('govUser');
+      window.location.href = 'gov-login.html';
+    }
+  }).catch(() => {});
+
   // Populate States initially
   const stateSelect = document.getElementById('gov-state');
   for (let state in geoData) {
@@ -59,6 +77,13 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   
   renderSupplyHistory();
+
+  if (typeof io !== 'undefined') {
+    const govSocket = io(BACKEND_URL, { auth: { token } });
+    govSocket.on('shipment-updated', () => {
+      renderSupplyHistory();
+    });
+  }
 });
 
 window.updateGovHierarchy = function(level) {
@@ -118,84 +143,100 @@ window.updateGovHierarchy = function(level) {
   }
 };
 
-window.sendStockToDealer = function() {
+const BACKEND_URL = window.location.protocol === 'file:' ? 'http://localhost:5000' : window.location.origin;
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getGovAuthHeaders() {
+  const token = localStorage.getItem('govToken') || '';
+  return token ? { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' };
+}
+
+window.sendStockToDealer = async function() {
   const shop = document.getElementById('gov-shop').value;
   if (!shop) {
     alert("Please select a specific Village Shop to dispatch stock to.");
     return;
   }
   
-  const rice = parseInt(document.getElementById('supply-rice').value) || 0;
-  const wheat = parseInt(document.getElementById('supply-wheat').value) || 0;
-  const sugar = parseInt(document.getElementById('supply-sugar').value) || 0;
-  const oil = parseInt(document.getElementById('supply-oil').value) || 0;
-  const dal = parseInt(document.getElementById('supply-dal').value) || 0;
-  const salt = parseInt(document.getElementById('supply-salt').value) || 0;
-  const soap = parseInt(document.getElementById('supply-soap').value) || 0;
+  const rice = parseInt(document.getElementById('supply-rice').value, 10) || 0;
+  const wheat = parseInt(document.getElementById('supply-wheat').value, 10) || 0;
+  const sugar = parseInt(document.getElementById('supply-sugar').value, 10) || 0;
+  const oil = parseInt(document.getElementById('supply-oil').value, 10) || 0;
+  const dal = parseInt(document.getElementById('supply-dal').value, 10) || 0;
+  const salt = parseInt(document.getElementById('supply-salt').value, 10) || 0;
+  const soap = parseInt(document.getElementById('supply-soap').value, 10) || 0;
   
   if (rice + wheat + sugar + oil + dal + salt + soap === 0) {
     alert("Please enter at least one quantity greater than 0.");
     return;
   }
 
-  const shipmentId = Date.now();
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/gov/shipments`, {
+      method: 'POST',
+      headers: getGovAuthHeaders(),
+      body: JSON.stringify({ shop, rice, wheat, sugar, oil, dal, salt, soap })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 || res.status === 403) {
+      alert('Session expired. Please log in again.');
+      localStorage.removeItem('govLoggedIn');
+      localStorage.removeItem('govToken');
+      window.location.href = 'gov-login.html';
+      return;
+    }
+    if (!res.ok) {
+      alert(data.error || 'Failed to dispatch shipment.');
+      return;
+    }
 
-  // 1. Add to Pending Shipments for the Dealer to accept
-  let pendingShipments = JSON.parse(localStorage.getItem('pendingShipments') || '[]');
-  pendingShipments.push({
-    id: shipmentId,
-    date: new Date().toLocaleString(),
-    shop: shop,
-    rice: rice,
-    wheat: wheat,
-    sugar: sugar,
-    oil: oil,
-    dal: dal,
-    salt: salt,
-    soap: soap
-  });
-  localStorage.setItem('pendingShipments', JSON.stringify(pendingShipments));
-  
-  // 2. Log History
-  let history = JSON.parse(localStorage.getItem('govSupplyHistory') || '[]');
-  history.push({
-    id: shipmentId,
-    date: new Date().toLocaleString(),
-    shop: shop,
-    rice: rice,
-    wheat: wheat,
-    sugar: sugar,
-    oil: oil,
-    dal: dal,
-    salt: salt,
-    soap: soap,
-    status: 'Processing'
-  });
-  localStorage.setItem('govSupplyHistory', JSON.stringify(history));
-  
-  alert(`Stock successfully dispatched to ${shop}! Waiting for Dealer to accept.`);
-  
-  // Reset Form
-  document.querySelectorAll('.grid-form input[type="number"]').forEach(input => input.value = 0);
-  
-  // Re-render History
-  renderSupplyHistory();
+    alert(`Stock successfully dispatched to ${shop}! Waiting for Dealer to accept.`);
+    document.querySelectorAll('.grid-form input[type="number"]').forEach(input => input.value = 0);
+    await renderSupplyHistory();
+  } catch (err) {
+    console.error('Shipment dispatch failed:', err);
+    alert('Unable to reach server to dispatch shipment.');
+  }
 };
 
-function renderSupplyHistory() {
+async function renderSupplyHistory() {
   const tbody = document.getElementById('supply-history-body');
   if (!tbody) return;
-  
-  let history = JSON.parse(localStorage.getItem('govSupplyHistory') || '[]');
-  
-  // Sort descending by date
-  history.sort((a, b) => b.id - a.id);
-  
+
+  let history = [];
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/gov/shipments`, {
+      headers: getGovAuthHeaders()
+    });
+    if (res.status === 401 || res.status === 403) {
+      localStorage.removeItem('govLoggedIn');
+      localStorage.removeItem('govToken');
+      localStorage.removeItem('govUser');
+      window.location.href = 'gov-login.html';
+      return;
+    }
+    if (res.ok) {
+      history = await res.json();
+    }
+  } catch (err) {
+    console.warn('Could not load supply history from server:', err);
+  }
+
+  history.sort((a, b) => Number(b.id) - Number(a.id));
+
   if (history.length === 0) {
     tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; color: #94a3b8; padding: 2rem;">No supply history available.</td></tr>';
     return;
   }
-  
+
   tbody.innerHTML = history.map(h => {
     const status = h.status || 'Processing';
     let badgeClass = 'badge-warning';
@@ -208,19 +249,19 @@ function renderSupplyHistory() {
       badgeClass = 'badge-warning';
       displayStatus = 'Processing';
     }
-    
+
     return `
       <tr>
-        <td style="font-size: 0.85rem; color: #475569; white-space: nowrap;">${h.date}</td>
-        <td style="font-weight: 600; color: #1e293b;">${h.shop}</td>
-        <td style="font-weight: 500;">${h.rice}</td>
-        <td style="font-weight: 500;">${h.wheat}</td>
-        <td style="font-weight: 500;">${h.sugar}</td>
-        <td style="font-weight: 500;">${h.oil}</td>
-        <td style="font-weight: 500;">${h.dal}</td>
-        <td style="font-weight: 500;">${h.salt || 0}</td>
-        <td style="font-weight: 500;">${h.soap || 0}</td>
-        <td><span class="badge ${badgeClass}" style="padding: 4px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 700; text-transform: uppercase;">${displayStatus}</span></td>
+        <td style="font-size: 0.85rem; color: #475569; white-space: nowrap;">${escapeHtml(h.date)}</td>
+        <td style="font-weight: 600; color: #1e293b;">${escapeHtml(h.shop)}</td>
+        <td style="font-weight: 500;">${Number(h.rice || 0)}</td>
+        <td style="font-weight: 500;">${Number(h.wheat || 0)}</td>
+        <td style="font-weight: 500;">${Number(h.sugar || 0)}</td>
+        <td style="font-weight: 500;">${Number(h.oil || 0)}</td>
+        <td style="font-weight: 500;">${Number(h.dal || 0)}</td>
+        <td style="font-weight: 500;">${Number(h.salt || 0)}</td>
+        <td style="font-weight: 500;">${Number(h.soap || 0)}</td>
+        <td><span class="badge ${badgeClass}" style="padding: 4px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 700; text-transform: uppercase;">${escapeHtml(displayStatus)}</span></td>
       </tr>
     `;
   }).join('');

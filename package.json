@@ -1,6 +1,18 @@
 {
+  "name": "automated-time-slot-booking-system",
+  "version": "1.0.0",
+  "description": "Smart PDS: Automated Time-Slot Booking & Distribution System",
   "scripts": {
-    "dev": "npx concurrently \".venv\\Scripts\\python.exe ml_api.py\" \"node server.js\" \"npm run dev --prefix Backend\" \"npx serve Frontend -p 8080\""
+    "dev": "npm run dev --prefix Backend",
+    "start": "node Backend/server.js",
+    "check": "npm run check --prefix Backend",
+    "test": "npm test --prefix Backend",
+    "db:setup": "npm run db:setup --prefix Backend",
+    "db:check": "npm run db:check --prefix Backend",
+    "prod:preflight": "npm run preflight --prefix Backend",
+    "lint:landing": "npm run lint --prefix landing",
+    "build:landing": "npm run build --prefix landing",
+    "prod:verify": "npm run check && npm test && npm run lint:landing && npm run build:landing && npm run prod:preflight"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.98.0",

@@ -1402,3 +1402,75 @@ tr:hover td {
   font-size: 0.75rem;
   font-weight: 700;
 }
+
+/* Digital Ration Pass / Wallet Card Styles */
+.wallet-card {
+  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+  color: white;
+  border-radius: 1.5rem;
+  padding: 2rem;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.25);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.wallet-card::after {
+  content: 'DIGITAL PASS';
+  position: absolute;
+  top: 10px;
+  right: -30px;
+  background: rgba(255, 255, 255, 0.22);
+  padding: 5px 40px;
+  transform: rotate(45deg);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.qr-container {
+  background: white;
+  padding: 1rem;
+  border-radius: 1rem;
+  margin: 1.5rem auto;
+  width: 200px;
+  height: 200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.details {
+  text-align: left;
+  margin-top: 1.5rem;
+}
+
+.details-row {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+  padding-bottom: 0.5rem;
+  font-size: 0.95rem;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #digital-pass-card, #digital-pass-card *,
+  .wallet-card, .wallet-card * {
+    visibility: visible;
+  }
+  #digital-pass-card,
+  .wallet-card {
+    position: absolute;
+    left: 50%;
+    top: 40px;
+    transform: translateX(-50%);
+    width: 440px;
+    box-shadow: none !important;
+  }
+}

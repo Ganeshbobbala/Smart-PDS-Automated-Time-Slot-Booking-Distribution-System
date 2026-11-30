@@ -30,5 +30,69 @@
     "status": "sent",
     "created_at": "2026-08-30T16:32:58.707Z",
     "id": 1788107578889
+  },
+  {
+    "phone": "+918247087380",
+    "message": "Smart PDS: Slot Booking Confirmed!\nBeneficiary: Test Beneficiary\nMobile: +918247087380\nToken Number: #59\nRation Shop: Smart PDS Shop - Hyderabad\nDate: 2026-11-25\nTime: 9:00 AM - 10:00 AM\nMessage: Your ration slot booking is confirmed. Please visit the shop at the scheduled time.",
+    "type": "booking_confirmation",
+    "status": "sent",
+    "created_at": "2026-11-24T05:55:08.450Z",
+    "id": 1795499708490
+  },
+  {
+    "phone": "+918247087380",
+    "message": "Smart PDS: Slot Booking Confirmed!\nBeneficiary: Automation Test User\nMobile: +918247087380\nToken Number: #11\nRation Shop: Smart PDS Shop - Hyderabad\nDate: 2026-11-26\nTime: 10:00 AM - 11:00 AM\nMessage: Your ration slot booking is confirmed. Please visit the shop at the scheduled time.",
+    "type": "booking_confirmation",
+    "status": "sent",
+    "created_at": "2026-11-24T05:55:12.990Z",
+    "id": 1795499713013
+  },
+  {
+    "phone": "0000000000",
+    "message": "Smart PDS: Ration Collection Confirmed!\nBeneficiary: Valued Beneficiary\nMobile: 0000000000\nToken Number: #11\nRation Shop: Smart PDS Shop - Hyderabad\nDate: 2026-11-24\nTime: N/A\nMessage: Your ration items have been successfully collected. Thank you for using Smart PDS.",
+    "type": "collection_confirmation",
+    "status": "sent",
+    "created_at": "2026-11-24T05:55:13.064Z",
+    "id": 1795499713080
+  },
+  {
+    "phone": "+918247087380",
+    "message": "Smart PDS: Slot Reminder Alert!\nBeneficiary: Ganesh\nMobile: +918247087380\nToken Number: #11\nRation Shop: Smart PDS Shop - Hyderabad\nDate: 2026-11-26\nTime: 10:00 AM - 11:00 AM\nMessage: Friendly reminder for your upcoming ration slot booking. Please arrive on time.",
+    "type": "reminder",
+    "status": "sent",
+    "created_at": "2026-11-24T05:55:13.134Z",
+    "id": 1795499713149
+  },
+  {
+    "phone": "+918247087380",
+    "message": "Smart PDS: Slot Reminder Alert!\nBeneficiary: Citizen 1\nMobile: +918247087380\nToken Number: #11\nRation Shop: Smart PDS Shop - Hyderabad\nDate: 2026-11-24\nTime: N/A\nMessage: Friendly reminder for your upcoming ration slot booking. Please arrive on time.",
+    "type": "reminder",
+    "status": "sent",
+    "created_at": "2026-11-24T05:55:13.171Z",
+    "id": 1795499713186
+  },
+  {
+    "phone": "+918247087380",
+    "message": "Smart PDS: Slot Reminder Alert!\nBeneficiary: Citizen 2\nMobile: +918247087380\nToken Number: #12\nRation Shop: Smart PDS Shop - Hyderabad\nDate: 2026-11-24\nTime: N/A\nMessage: Friendly reminder for your upcoming ration slot booking. Please arrive on time.",
+    "type": "reminder",
+    "status": "sent",
+    "created_at": "2026-11-24T05:55:13.202Z",
+    "id": 1795499713217
+  },
+  {
+    "phone": "0000000000",
+    "message": "Smart PDS: Slot Booking Confirmed!\nBeneficiary: Ganesh\nMobile: 0000000000\nToken Number: #46\nRation Shop: Smart PDS Shop - Hyderabad\nDate: 2026-12-01\nTime: 9–10 AM\nMessage: Your ration slot booking is confirmed. Please visit the shop at the scheduled time.",
+    "type": "booking_confirmation",
+    "status": "sent",
+    "created_at": "2026-11-29T07:58:25.387Z",
+    "id": 1795939105403
+  },
+  {
+    "phone": "0000000000",
+    "message": "Smart PDS: Ration Collection Confirmed!\nBeneficiary: Ganesh\nMobile: 0000000000\nToken Number: #46\nRation Shop: Smart PDS Shop - Hyderabad\nDate: 2026-12-01\nTime: 9–10 AM\nMessage: Your ration items have been successfully collected. Thank you for using Smart PDS.",
+    "type": "collection_confirmation",
+    "status": "sent",
+    "created_at": "2026-11-29T07:58:25.407Z",
+    "id": 1795939105413
   }
 ]

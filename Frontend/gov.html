@@ -6,9 +6,24 @@
   <title>Government Dashboard - Supply Management</title>
   <link rel="stylesheet" href="css/style.css">
   <script>
-    if (localStorage.getItem('govLoggedIn') !== 'true') {
-      window.location.href = 'gov-login.html';
-    }
+    (function () {
+      const token = localStorage.getItem('govToken') || '';
+      let valid = false;
+      if (localStorage.getItem('govLoggedIn') === 'true' && token && token.split('.').length === 3) {
+        try {
+          const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+          if (payload.exp && payload.exp > Math.floor(Date.now() / 1000) && payload.role === 'gov') {
+            valid = true;
+          }
+        } catch (_) {}
+      }
+      if (!valid) {
+        localStorage.removeItem('govLoggedIn');
+        localStorage.removeItem('govToken');
+        localStorage.removeItem('govUser');
+        window.location.href = 'gov-login.html';
+      }
+    })();
   </script>
   <style>
     .dashboard-container {
@@ -68,7 +83,7 @@
     <aside class="sidebar">
       <h2>🏛️ Gov Dashboard</h2>
       <a href="#" class="active">Supply Management</a>
-      <a href="#" onclick="localStorage.removeItem('govLoggedIn'); window.location.href='index.html';" style="margin-top: 2rem; background: #ef4444; color: white;">Logout 🚪</a>
+      <a href="#" onclick="localStorage.removeItem('govLoggedIn'); localStorage.removeItem('govToken'); localStorage.removeItem('govUser'); window.location.href='index.html';" style="margin-top: 2rem; background: #ef4444; color: white;">Logout 🚪</a>
     </aside>
     
     <main class="main-content">
@@ -150,6 +165,7 @@
     </main>
   </div>
   
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
   <script src="gov.js"></script>
 </body>
 </html>

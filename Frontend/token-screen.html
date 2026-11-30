@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Token Display</title>
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
   <style>
     body { font-family: Arial; text-align: center; background: #2c3e50; color: white; margin:0; padding:20px; }
     .token { font-size: 4rem; margin: 20px; }
@@ -16,14 +17,17 @@
   <script src="main.js"></script>
   <script>
     function updateTokens() {
-      const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-      const today = new Date().toISOString().split('T')[0];
-      const todayBookings = bookings.filter(b => b.date === today && b.status === 'booked');
+      const publicTokens = JSON.parse(localStorage.getItem('publicTokens') || '[]');
+      const bookings = publicTokens.length > 0 ? publicTokens : JSON.parse(localStorage.getItem('bookings') || '[]');
+      const now = new Date();
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const todayBookings = bookings.filter(b => b.date === today && ['booked', 'active', 'confirmed', 'rebooked', 'rescheduled'].includes(String(b.status || '').toLowerCase()));
       const slots = [...new Set(todayBookings.map(b => b.time))].sort();
       let html = '';
       slots.forEach(slot => {
         const count = todayBookings.filter(b => b.time === slot).length;
-        html += `<div class="slot">${slot} – ${count} booked</div>`;
+        const safeSlot = String(slot || '').replace(/[&<>"']/g, '');
+        html += `<div class="slot">${safeSlot} – ${count} booked</div>`;
       });
       document.getElementById('tokens').innerHTML = html || '<div>No bookings today</div>';
     }

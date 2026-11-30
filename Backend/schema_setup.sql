@@ -1,20 +1,25 @@
--- 1. Create Stock table
+-- Smart PDS Production PostgreSQL / Supabase Schema
+-- Run this in Supabase SQL Editor. Use SUPABASE_SERVICE_ROLE_KEY on the backend
+-- so RLS protects all tables against direct unauthenticated client access.
+
+-- 1. Stock table
 CREATE TABLE IF NOT EXISTS public."Stock" (
     id SERIAL PRIMARY KEY,
-    rice NUMERIC DEFAULT 500,
-    wheat NUMERIC DEFAULT 300,
-    sugar NUMERIC DEFAULT 100,
-    oil NUMERIC DEFAULT 100,
-    dal NUMERIC DEFAULT 100,
-    salt NUMERIC DEFAULT 100,
-    soap NUMERIC DEFAULT 100
+    rice NUMERIC DEFAULT 500 CHECK (rice >= 0),
+    wheat NUMERIC DEFAULT 300 CHECK (wheat >= 0),
+    sugar NUMERIC DEFAULT 100 CHECK (sugar >= 0),
+    oil NUMERIC DEFAULT 100 CHECK (oil >= 0),
+    dal NUMERIC DEFAULT 100 CHECK (dal >= 0),
+    salt NUMERIC DEFAULT 100 CHECK (salt >= 0),
+    soap NUMERIC DEFAULT 100 CHECK (soap >= 0)
 );
 
--- 2. Create User table
+-- 2. User (Beneficiary) table
 CREATE TABLE IF NOT EXISTS public."User" (
     "rationCard" TEXT PRIMARY KEY,
-    name TEXT,
-    family_members INTEGER,
+    name TEXT NOT NULL,
+    phone TEXT,
+    family_members INTEGER DEFAULT 4,
     district TEXT,
     monthly_income NUMERIC,
     category TEXT,
@@ -23,7 +28,9 @@ CREATE TABLE IF NOT EXISTS public."User" (
     status TEXT DEFAULT 'Active'
 );
 
--- 3. Create Booking table
+ALTER TABLE public."User" ADD COLUMN IF NOT EXISTS phone TEXT;
+
+-- 3. Booking table
 CREATE TABLE IF NOT EXISTS public."Booking" (
     id BIGINT PRIMARY KEY,
     "customerName" TEXT,
@@ -40,7 +47,20 @@ CREATE TABLE IF NOT EXISTS public."Booking" (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now())
 );
 
--- 4. Create SmsNotification table
+ALTER TABLE public."Booking" ADD COLUMN IF NOT EXISTS items_taken TEXT;
+
+-- Enforce single active booking per ration card per date at the DB level
+CREATE UNIQUE INDEX IF NOT EXISTS idx_booking_unique_active_card_date
+    ON public."Booking" ("rationCard", date)
+    WHERE status IN ('booked', 'confirmed', 'active', 'rebooked', 'rescheduled');
+
+CREATE INDEX IF NOT EXISTS idx_booking_date_status
+    ON public."Booking" (date, status);
+
+CREATE INDEX IF NOT EXISTS idx_booking_ration_card
+    ON public."Booking" ("rationCard");
+
+-- 4. SmsNotification table
 CREATE TABLE IF NOT EXISTS public."SmsNotification" (
     id SERIAL PRIMARY KEY,
     phone TEXT NOT NULL,
@@ -50,8 +70,52 @@ CREATE TABLE IF NOT EXISTS public."SmsNotification" (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now())
 );
 
--- Disable Row Level Security (RLS) for all tables
-ALTER TABLE public."Stock" DISABLE ROW LEVEL SECURITY;
-ALTER TABLE public."User" DISABLE ROW LEVEL SECURITY;
-ALTER TABLE public."Booking" DISABLE ROW LEVEL SECURITY;
-ALTER TABLE public."SmsNotification" DISABLE ROW LEVEL SECURITY;
+-- 5. Admin & Government Operator Accounts table
+CREATE TABLE IF NOT EXISTS public."AdminAccount" (
+    id SERIAL PRIMARY KEY,
+    email TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('admin', 'gov')),
+    password_hash TEXT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now())
+);
+
+-- 6. Government-to-Shop Stock Shipments table
+CREATE TABLE IF NOT EXISTS public."Shipment" (
+    id BIGINT PRIMARY KEY,
+    date TEXT NOT NULL,
+    shop TEXT NOT NULL,
+    rice NUMERIC DEFAULT 0 CHECK (rice >= 0),
+    wheat NUMERIC DEFAULT 0 CHECK (wheat >= 0),
+    sugar NUMERIC DEFAULT 0 CHECK (sugar >= 0),
+    oil NUMERIC DEFAULT 0 CHECK (oil >= 0),
+    dal NUMERIC DEFAULT 0 CHECK (dal >= 0),
+    salt NUMERIC DEFAULT 0 CHECK (salt >= 0),
+    soap NUMERIC DEFAULT 0 CHECK (soap >= 0),
+    status TEXT DEFAULT 'Processing',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now())
+);
+
+CREATE INDEX IF NOT EXISTS idx_shipment_status
+    ON public."Shipment" (status);
+
+-- 7. Beneficiary Feedback table
+CREATE TABLE IF NOT EXISTS public."Feedback" (
+    id SERIAL PRIMARY KEY,
+    "customerName" TEXT,
+    rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    comment TEXT,
+    sentiment TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now())
+);
+
+-- Enable Row-Level Security (RLS) on all tables for production safety.
+-- Backend requests authenticated via SUPABASE_SERVICE_ROLE_KEY bypass RLS safely,
+-- while direct anon/publishable browser calls cannot read or mutate raw tables.
+ALTER TABLE public."Stock" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public."User" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public."Booking" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public."SmsNotification" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public."AdminAccount" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public."Shipment" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public."Feedback" ENABLE ROW LEVEL SECURITY;

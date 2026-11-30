@@ -1,5 +1,5 @@
 {
-  "accuracy": 0.3667,
+  "accuracy": 0.3167,
   "samples_total": 1500,
   "features": [
     "district",
@@ -12,13 +12,13 @@
     "status"
   ],
   "feature_importances": {
-    "district": 0.4399,
-    "family_members": 0.0753,
-    "monthly_income": 0.179,
-    "rice_quota_kg": 0.0753,
-    "wheat_quota_kg": 0.0916,
+    "district": 0.4502,
+    "family_members": 0.0734,
+    "monthly_income": 0.1751,
+    "rice_quota_kg": 0.0723,
+    "wheat_quota_kg": 0.093,
     "sugar_quota_kg": 0.0885,
-    "gas_connection": 0.0503,
+    "gas_connection": 0.0474,
     "status": 0.0
   },
   "districts_count": 40,
@@ -31,46 +31,46 @@
   ],
   "classification_report": {
     "AAY": {
-      "precision": 0.472,
-      "recall": 0.44029850746268656,
-      "f1-score": 0.4555984555984556,
+      "precision": 0.4864864864864865,
+      "recall": 0.26865671641791045,
+      "f1-score": 0.34615384615384615,
       "support": 134.0
     },
     "FSC": {
-      "precision": 0.3225806451612903,
-      "recall": 0.4,
-      "f1-score": 0.35714285714285715,
+      "precision": 0.26582278481012656,
+      "recall": 0.42,
+      "f1-score": 0.32558139534883723,
       "support": 50.0
     },
     "NPHH": {
-      "precision": 0.2903225806451613,
-      "recall": 0.2571428571428571,
-      "f1-score": 0.2727272727272727,
+      "precision": 0.24390243902439024,
+      "recall": 0.2857142857142857,
+      "f1-score": 0.2631578947368421,
       "support": 35.0
     },
     "PHH": {
-      "precision": 0.4,
-      "recall": 0.4117647058823529,
-      "f1-score": 0.4057971014492754,
+      "precision": 0.30952380952380953,
+      "recall": 0.38235294117647056,
+      "f1-score": 0.34210526315789475,
       "support": 34.0
     },
     "Rice Card": {
-      "precision": 0.1702127659574468,
-      "recall": 0.1702127659574468,
-      "f1-score": 0.1702127659574468,
+      "precision": 0.234375,
+      "recall": 0.3191489361702128,
+      "f1-score": 0.2702702702702703,
       "support": 47.0
     },
-    "accuracy": 0.36666666666666664,
+    "accuracy": 0.31666666666666665,
     "macro avg": {
-      "precision": 0.33102319835277966,
-      "recall": 0.3358837672890687,
-      "f1-score": 0.33229569057506153,
+      "precision": 0.30802210396896257,
+      "recall": 0.33517457589577593,
+      "f1-score": 0.3094537339335381,
       "support": 300.0
     },
     "weighted avg": {
-      "precision": 0.3704610752688172,
-      "recall": 0.36666666666666664,
-      "f1-score": 0.3674996396735527,
+      "precision": 0.3618544943978623,
+      "recall": 0.31666666666666665,
+      "f1-score": 0.32069497705972616,
       "support": 300.0
     }
   }

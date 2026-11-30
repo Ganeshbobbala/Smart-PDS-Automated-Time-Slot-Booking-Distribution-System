@@ -68,7 +68,7 @@
             <p id="wallet-category" style="opacity:0.8; font-size: 0.9rem;">---</p>
 
             <div class="qr-container">
-                <img id="wallet-qr" src="" alt="QR" style="width:100%;">
+                <div id="wallet-qr" style="display:flex; justify-content:center; align-items:center;"></div>
             </div>
 
             <div class="details">
@@ -88,15 +88,16 @@
         </div>
 
         <div style="margin-top: 2rem; text-align: center;">
-            <button class="btn" onclick="window.print()" style="width: 100%; margin-bottom: 1rem;">🖨️ Download/Print
-                Pass</button>
+            <button class="btn" id="wallet-download-btn" style="width: 100%; margin-bottom: 1rem; background: #4f46e5; color: white; padding: 14px; font-size: 1.05rem; font-weight: 700; border-radius: 12px; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 15px rgba(79, 70, 229, 0.4);">🖨️ Download/Print Pass</button>
             <p style="font-size: 0.8rem; color: var(--text-muted);">
                 💡 Add this page to your home screen to use it as an <strong>Offline Pass</strong> at the shop.
             </p>
         </div>
     </div>
 
+    <script src="qrcode.min.js"></script>
     <script src="translations.js"></script>
+    <script src="main.js?v=pass_v4"></script>
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             const user = JSON.parse(localStorage.getItem('user'));
@@ -106,18 +107,70 @@
             }
 
             const userData = JSON.parse(localStorage.getItem('userData_' + user.rationCard)) || {};
+            const rawCat = (userData.category || 'PHH').replace(/\s*Holder/i, '').trim();
+            const passCategory = rawCat || 'PHH';
+            const passName = userData.name || user.name;
+            const passCardNum = user.rationCard;
+            const passFamily = userData.family_members || (userData.family ? userData.family.length : '3');
 
-            document.getElementById('wallet-name').textContent = userData.name || user.name;
-            document.getElementById('wallet-category').textContent = (userData.category || 'BPL') + ' Holder';
-            document.getElementById('wallet-card-num').textContent = user.rationCard;
-            document.getElementById('wallet-family').textContent = (userData.family ? userData.family.length : '3') + ' Members';
+            document.getElementById('wallet-name').textContent = passName;
+            document.getElementById('wallet-category').textContent = passCategory + ' Holder';
+            document.getElementById('wallet-card-num').textContent = passCardNum;
+            document.getElementById('wallet-family').textContent = passFamily + ' Members';
 
-            const payload = encodeURIComponent(JSON.stringify({
+            const passData = {
+                name: passName,
+                category: passCategory,
+                rationCard: passCardNum,
+                familyMembers: passFamily,
+                status: 'VERIFIED'
+            };
+
+            const payload = JSON.stringify({
                 rationCard: user.rationCard,
-                name: userData.name,
-                category: userData.category
-            }));
-            document.getElementById('wallet-qr').src = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${payload}`;
+                name: passName,
+                category: passCategory
+            });
+
+            const qrContainer = document.getElementById('wallet-qr');
+            qrContainer.innerHTML = '';
+
+            if (typeof QRCode !== 'undefined') {
+                try {
+                    new QRCode(qrContainer, {
+                        text: payload,
+                        width: 160,
+                        height: 160,
+                        colorDark: '#000000',
+                        colorLight: '#ffffff',
+                        correctLevel: QRCode.CorrectLevel.M
+                    });
+                } catch (qrErr) {
+                    console.warn('Wallet QR error, falling back:', qrErr);
+                    const img = document.createElement('img');
+                    img.src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(payload)}`;
+                    img.alt = 'QR';
+                    img.style.maxWidth = '100%';
+                    qrContainer.appendChild(img);
+                }
+            } else {
+                const img = document.createElement('img');
+                img.src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(payload)}`;
+                img.alt = 'QR';
+                img.style.maxWidth = '100%';
+                qrContainer.appendChild(img);
+            }
+
+            const downloadBtn = document.getElementById('wallet-download-btn');
+            if (downloadBtn) {
+                downloadBtn.addEventListener('click', () => {
+                    if (typeof window.downloadDigitalPassCard === 'function') {
+                        window.downloadDigitalPassCard('wallet-qr', passData);
+                    } else {
+                        window.print();
+                    }
+                });
+            }
         });
     </script>
 </body>

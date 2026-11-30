@@ -5,6 +5,7 @@ import path from 'path'
 
 // https://vite.dev/config/
 export default defineConfig({
+  base: './',
   plugins: [
     react(),
     {
@@ -12,7 +13,7 @@ export default defineConfig({
       configureServer(server) {
         server.middlewares.use('/Frontend', (req, res, next) => {
           const urlPath = req.url ? req.url.split('?')[0].split('#')[0] : '';
-          const filePath = path.join(__dirname, '../Frontend', urlPath);
+          const filePath = path.join(import.meta.dirname, '../Frontend', urlPath);
           if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
             let contentType = 'text/html';
             if (filePath.endsWith('.js')) contentType = 'application/javascript';

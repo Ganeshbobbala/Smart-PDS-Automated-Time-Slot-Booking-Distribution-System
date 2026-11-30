@@ -54,104 +54,12 @@ function refreshExpiredBookings() {
   return bookings;
 }
 
-// Initialize default data if not present
+// Initialize empty local caches if missing (no hardcoded credentials or dummy PII)
 if (!localStorage.getItem('stock')) {
-  localStorage.setItem('stock', JSON.stringify({ rice: 500, wheat: 300, sugar: 100, oil: 100, dal: 100, salt: 100, soap: 100 }));
+  localStorage.setItem('stock', JSON.stringify({ rice: 5000, wheat: 2000, sugar: 500, oil: 1000, dal: 500, salt: 500, soap: 1000 }));
 }
-
-// Auto-seed default Bookings with live time slots if missing
-if (!localStorage.getItem('bookings') || JSON.parse(localStorage.getItem('bookings') || '[]').length === 0) {
-  const todayStr = new Date().toISOString().split('T')[0];
-  const initialBookings = [
-    {
-      id: 101,
-      customerName: "Ganesh",
-      phone: "+918247087380",
-      rationCard: "231234567890",
-      date: todayStr,
-      time: "10–11 AM",
-      status: "booked",
-      predictedCardType: "PHH",
-      isPriority: false,
-      family_members: 4,
-      items_taken: "rice, wheat, sugar, oil",
-      selectedItems: ["rice", "wheat", "sugar", "oil"]
-    },
-    {
-      id: 102,
-      customerName: "Srinu",
-      phone: "+918247087380",
-      rationCard: "214785236985",
-      date: todayStr,
-      time: "11–12 PM",
-      status: "booked",
-      predictedCardType: "AAY",
-      isPriority: true,
-      family_members: 5,
-      items_taken: "rice, wheat, sugar, oil, dal",
-      selectedItems: ["rice", "wheat", "sugar", "oil", "dal"]
-    },
-    {
-      id: 103,
-      customerName: "Kiran",
-      phone: "+918247087380",
-      rationCard: "258741369258",
-      date: todayStr,
-      time: "12–1 PM",
-      status: "booked",
-      predictedCardType: "APL",
-      isPriority: false,
-      family_members: 3,
-      items_taken: "rice, sugar, oil",
-      selectedItems: ["rice", "sugar", "oil"]
-    }
-  ];
-  localStorage.setItem('bookings', JSON.stringify(initialBookings));
-}
-
-// Auto-seed default Admin account if missing, supporting multiple admin accounts
-let adminAccounts = [];
-try {
-  adminAccounts = JSON.parse(localStorage.getItem('adminAccounts') || '[]');
-  if (!Array.isArray(adminAccounts)) {
-    adminAccounts = [];
-  }
-} catch (e) {
-  adminAccounts = [];
-}
-
-// Migrate legacy single adminAccount if present
-const legacyAdmin = localStorage.getItem('adminAccount');
-if (legacyAdmin) {
-  try {
-    const parsedLegacy = JSON.parse(legacyAdmin);
-    if (parsedLegacy && parsedLegacy.email) {
-      const lowerLegacyEmail = parsedLegacy.email.trim().toLowerCase();
-      if (!adminAccounts.some(u => u.email.trim().toLowerCase() === lowerLegacyEmail)) {
-        adminAccounts.push({
-          email: lowerLegacyEmail,
-          password: parsedLegacy.password
-        });
-      }
-    }
-  } catch (e) {
-    console.error("Failed to migrate legacy adminAccount:", e);
-  }
-}
-
-// Seed default admin if missing
-const defaultAdminEmail = 'admin@gmail.com';
-if (!adminAccounts.some(u => u.email.trim().toLowerCase() === defaultAdminEmail)) {
-  adminAccounts.push({ email: defaultAdminEmail, password: 'admin123' });
-}
-
-localStorage.setItem('adminAccounts', JSON.stringify(adminAccounts));
-
-// Auto-seed default Government account if missing
-let govUsers = JSON.parse(localStorage.getItem('govUsers') || '[]');
-if (!govUsers.find(u => u.email === 'admin@gov.in')) {
-  govUsers.push({ name: 'Civil Supplies Department', email: 'admin@gov.in', password: 'gov123' });
-  localStorage.setItem('govUsers', JSON.stringify(govUsers));
+if (!localStorage.getItem('bookings')) {
+  localStorage.setItem('bookings', JSON.stringify([]));
 }
 
 // Register Service Worker for Offline Mode
@@ -162,8 +70,112 @@ if ('serviceWorker' in navigator) {
 window.addEventListener('online', () => updateOfflineStatus(true));
 window.addEventListener('offline', () => updateOfflineStatus(false));
 
-const BACKEND_URL = 'http://localhost:5000'; // FOR MOBILE: Replace with your IP (e.g., http://10.0.0.124:5000)
+const BACKEND_URL = window.location.protocol === 'file:' ? 'http://localhost:5000' : window.location.origin;
 let socket;
+
+function getLocalISODate(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function getNormalizedSlotRange(str) {
+  if (!str) return '';
+  const match = String(str).match(/(\d+)(?::\d+)?\s*(AM|PM)?\s*[-–—]\s*(\d+)(?::\d+)?\s*(AM|PM)/i);
+  if (!match) return String(str).replace(/\s+/g, '').toUpperCase();
+  const startH = parseInt(match[1], 10);
+  const endH = parseInt(match[3], 10);
+  const endAmpm = match[4].toUpperCase();
+  const startAmpm = match[2] ? match[2].toUpperCase() : (startH === 12 ? 'PM' : (startH >= 8 && startH < 12 ? 'AM' : endAmpm));
+  return `${startH}${startAmpm}-${endH}${endAmpm}`;
+}
+
+function isSlotMatching(t1, t2) {
+  if (!t1 || !t2) return false;
+  return getNormalizedSlotRange(t1) === getNormalizedSlotRange(t2);
+}
+
+function isActiveBookingStatus(status) {
+  const s = String(status || '').toLowerCase();
+  return s === 'booked' || s === 'confirmed' || s === 'active' || s === 'rebooked' || s === 'rescheduled';
+}
+
+function getBookingItemsList(booking, fallbackItems = ['rice', 'wheat', 'sugar', 'oil', 'dal', 'salt', 'soap']) {
+  if (booking && Array.isArray(booking.selectedItems) && booking.selectedItems.length > 0) {
+    return booking.selectedItems.map(i => String(i).trim().toLowerCase());
+  }
+  if (booking && typeof booking.items_taken === 'string') {
+    const raw = booking.items_taken.trim();
+    if (raw && raw.toLowerCase() !== 'none' && raw.toLowerCase() !== 'all quota' && !raw.includes('🍚') && !raw.includes('kg')) {
+      const parsed = raw.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+      if (parsed.length > 0) return parsed;
+    }
+  }
+  return fallbackItems;
+}
+
+function isJwtTokenExpired(token) {
+  if (!token || typeof token !== 'string') return true;
+  const parts = token.split('.');
+  if (parts.length !== 3) return true;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const json = atob(base64);
+    const payload = JSON.parse(json);
+    if (!payload.exp) return true;
+    return payload.exp < Math.floor(Date.now() / 1000);
+  } catch (_) {
+    return true;
+  }
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getAuthToken() {
+  return localStorage.getItem('authToken') || '';
+}
+
+function redirectToPortalLogin() {
+  localStorage.removeItem('user');
+  localStorage.removeItem('authToken');
+  if (currentPage === 'admin.html' || currentPage === 'admin-stock.html') {
+    window.location.href = 'admin-login.html';
+  } else if (currentPage === 'gov.html') {
+    window.location.href = 'gov-login.html';
+  } else {
+    window.location.href = 'customer-login.html';
+  }
+}
+
+async function apiFetch(endpoint, options = {}) {
+  const token = getAuthToken();
+  const headers = {
+    ...(options.headers || {})
+  };
+  if (options.body && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  const response = await fetch(`${BACKEND_URL}${endpoint}`, {
+    ...options,
+    headers
+  });
+  if (response.status === 401 && !endpoint.startsWith('/api/auth/') && endpoint !== '/api/login') {
+    console.warn('Session expired or unauthorized for', endpoint);
+    redirectToPortalLogin();
+  }
+  return response;
+}
 
 // Standardized Page Detection (Global)
 const pathname = window.location.pathname.toLowerCase();
@@ -185,21 +197,39 @@ function requestNotificationPermission() {
 }
 
 function triggerNativeNotification(title, body) {
-  if ('Notification' in window && Notification.permission === 'granted') {
+  if ('Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) {
     navigator.serviceWorker.ready.then(registration => {
       registration.showNotification(title, {
         body: body,
-        icon: 'assets/icon-192.png',
-        badge: 'assets/icon-192.png',
+        icon: 'images/smart-pds-logo.png',
+        badge: 'images/smart-pds-logo.png',
         vibrate: [200, 100, 200]
       });
     });
   }
 }
 
+function syncPauseStateUI(paused) {
+  localStorage.setItem('bookingsPaused', String(Boolean(paused)));
+  const pauseBtn = document.getElementById('pause-bookings-btn');
+  if (pauseBtn) {
+    pauseBtn.textContent = paused ? 'Resume Bookings' : 'Pause New Bookings';
+  }
+  const pauseBanner = document.getElementById('pause-banner');
+  const bookBtn = document.getElementById('book-btn');
+  if (pauseBanner) pauseBanner.style.display = paused ? 'block' : 'none';
+  if (bookBtn && paused) bookBtn.disabled = true;
+
+  const dashPauseBanner = document.getElementById('dashboard-pause-banner');
+  if (dashPauseBanner) dashPauseBanner.style.display = paused ? 'block' : 'none';
+}
+
 function initSocket() {
   if (typeof io !== 'undefined') {
-    socket = io(BACKEND_URL);
+    const token = getAuthToken();
+    socket = io(BACKEND_URL, {
+      auth: token ? { token } : {}
+    });
 
     socket.on('connect', () => {
       console.log('Connected to backend cloud');
@@ -208,14 +238,44 @@ function initSocket() {
     });
 
     socket.on('init-data', (data) => {
-      if (data.bookings) {
-        const localBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-        const serverIds = new Set(data.bookings.map(b => b.id));
-        const merged = [...data.bookings, ...localBookings.filter(b => !serverIds.has(b.id))];
-        localStorage.setItem('bookings', JSON.stringify(merged));
+      if (Array.isArray(data.bookings)) {
+        localStorage.setItem('bookings', JSON.stringify(data.bookings));
+      }
+      if (Array.isArray(data.tokens)) {
+        localStorage.setItem('publicTokens', JSON.stringify(data.tokens));
       }
       if (data.stock) localStorage.setItem('stock', JSON.stringify(data.stock));
+      if (data.currentToken) localStorage.setItem('currentToken', data.currentToken);
+      if (typeof data.bookingsPaused === 'boolean') {
+        syncPauseStateUI(data.bookingsPaused);
+      }
       renderCurrentPage();
+    });
+
+    socket.on('booking-pause-changed', (data) => {
+      if (data && typeof data.paused === 'boolean') {
+        syncPauseStateUI(data.paused);
+        renderCurrentPage();
+      }
+    });
+
+    socket.on('token-queue-update', (tokenSummary) => {
+      if (!tokenSummary || !tokenSummary.id) return;
+      const tokens = JSON.parse(localStorage.getItem('publicTokens') || '[]');
+      const idx = tokens.findIndex(t => String(t.id) === String(tokenSummary.id));
+      if (idx !== -1) {
+        tokens[idx] = { ...tokens[idx], ...tokenSummary };
+      } else {
+        tokens.push(tokenSummary);
+      }
+      localStorage.setItem('publicTokens', JSON.stringify(tokens));
+      renderCurrentPage();
+    });
+
+    socket.on('shipment-updated', () => {
+      if (typeof window.syncShipmentsFromServer === 'function') {
+        window.syncShipmentsFromServer();
+      }
     });
 
     socket.on('new-booking', (booking) => {
@@ -263,11 +323,12 @@ function initSocket() {
     });
 
     socket.on('sms-sent', (sms) => {
+      const maskedPhone = String((sms && sms.phone) || '0000').slice(-4);
       if (typeof window.addNotification === 'function') {
-        window.addNotification("SMS Sent Successfully 📱", `Mock SMS sent to ${sms.phone.slice(-4)}XXXX`, 'success');
+        window.addNotification("SMS Sent Successfully 📱", `SMS sent to ${maskedPhone}XXXX`, 'success');
       }
       if (typeof window.showSmsToast === 'function') {
-        window.showSmsToast(sms.phone, sms.message);
+        window.showSmsToast(sms && sms.phone, sms && sms.message);
       }
     });
 
@@ -338,12 +399,13 @@ window.showSmsToast = function (phone, message) {
   toast.style.transform = 'translateX(50px)';
   toast.style.transition = 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)';
 
+  const maskedPhone = String(phone || '0000').slice(-4);
   toast.innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:6px;">
       <strong style="color:#60a5fa; font-size:0.95rem; display:flex; align-items:center; gap:6px;">📱 SMS Sent Successfully</strong>
-      <span style="font-size:0.75rem; color:#94a3b8;">${phone.slice(-4)}XXXX</span>
+      <span style="font-size:0.75rem; color:#94a3b8;">${escapeHtml(maskedPhone)}XXXX</span>
     </div>
-    <div style="font-size:0.8rem; line-height:1.4; color:#cbd5e1; white-space: pre-wrap; font-family:monospace; background:rgba(0,0,0,0.2); padding:8px; border-radius:6px; border: 1px solid rgba(255,255,255,0.05);">${message}</div>
+    <div style="font-size:0.8rem; line-height:1.4; color:#cbd5e1; white-space: pre-wrap; font-family:monospace; background:rgba(0,0,0,0.2); padding:8px; border-radius:6px; border: 1px solid rgba(255,255,255,0.05);">${escapeHtml(message)}</div>
   `;
 
   container.appendChild(toast);
@@ -371,20 +433,23 @@ window.sendReminder = function (id) {
   const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
   const b = bookings.find(item => item.id === id || String(item.id) === String(id)) || {};
 
-  fetch(`${BACKEND_URL}/api/send-reminder`, {
+  apiFetch('/api/send-reminder', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       id: b.id || id,
       customerName: b.customerName || b.name || 'Valued Beneficiary',
-      phone: b.phone || '+918247087380',
+      phone: b.phone || '0000000000',
       date: b.date || new Date().toISOString().split('T')[0],
       time: b.time || 'Upcoming Slot',
       booking: b
     })
   })
-  .then(res => res.json())
-  .then(data => {
+  .then(async res => {
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Reminder request failed');
+    return data;
+  })
+  .then(() => {
     const timeNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     b.remindedAt = timeNow;
     localStorage.setItem('bookings', JSON.stringify(bookings));
@@ -393,26 +458,18 @@ window.sendReminder = function (id) {
       window.renderAdminDashboard();
     }
 
-    alert(`🔔 Slot Reminder Dispatched Successfully!\n\nBeneficiary: ${b.customerName || 'Beneficiary'}\nSlot: ${b.time}\nMobile: ${b.phone || '+918247087380'}\nStatus: Delivered via SMS & Real-Time Sync`);
+    alert(`🔔 Slot Reminder Dispatched Successfully!\n\nBeneficiary: ${b.customerName || 'Beneficiary'}\nSlot: ${b.time}\nStatus: Delivered via SMS & Real-Time Sync`);
   })
   .catch(err => {
     console.warn('Reminder backend communication:', err);
-    const timeNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    b.remindedAt = timeNow;
-    localStorage.setItem('bookings', JSON.stringify(bookings));
-
-    if (typeof window.renderAdminDashboard === 'function') {
-      window.renderAdminDashboard();
-    }
-
-    alert(`🔔 Slot Reminder logged for ${b.customerName || 'Beneficiary'} at ${timeNow} (Offline sync enabled).`);
+    alert(`❌ Could not dispatch reminder: ${err.message || 'Please sign in as Admin.'}`);
   });
 };
 
 window.sendAllTodayReminders = function () {
   const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-  const today = new Date().toISOString().split('T')[0];
-  const todayPending = bookings.filter(b => b.date === today && (b.status === 'booked' || b.status === 'active' || b.status === 'confirmed' || b.status === 'rebooked'));
+  const today = getLocalISODate();
+  const todayPending = bookings.filter(b => b.date === today && isActiveBookingStatus(b.status));
 
   if (todayPending.length === 0) {
     alert("ℹ️ No pending bookings found for today's date.");
@@ -422,13 +479,16 @@ window.sendAllTodayReminders = function () {
   const confirmSend = confirm(`Are you sure you want to send automated SMS slot reminders to all ${todayPending.length} beneficiaries scheduled for today?`);
   if (!confirmSend) return;
 
-  fetch(`${BACKEND_URL}/api/send-all-reminders`, {
+  apiFetch('/api/send-all-reminders', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ bookings: todayPending })
   })
-  .then(res => res.json())
-  .then(data => {
+  .then(async res => {
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Bulk reminder failed');
+    return data;
+  })
+  .then(() => {
     const timeNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     todayPending.forEach(b => {
       b.remindedAt = timeNow;
@@ -440,25 +500,17 @@ window.sendAllTodayReminders = function () {
     alert(`🎉 Successfully dispatched ${todayPending.length} slot reminder alerts for today's distribution!`);
   })
   .catch(err => {
-    console.warn('Backend bulk reminder fallback:', err);
-    const timeNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    todayPending.forEach(b => {
-      b.remindedAt = timeNow;
-    });
-    localStorage.setItem('bookings', JSON.stringify(bookings));
-    if (typeof window.renderAdminDashboard === 'function') {
-      window.renderAdminDashboard();
-    }
-    alert(`🔔 Recorded reminders for ${todayPending.length} beneficiaries locally at ${timeNow}.`);
+    console.warn('Backend bulk reminder failed:', err);
+    alert(`❌ Bulk reminder dispatch failed: ${err.message || 'Please sign in as Admin.'}`);
   });
 };
 
 window.renderFlowchartCounts = function () {
   const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-  const today = new Date().toISOString().split('T')[0];
+  const today = getLocalISODate();
   const todayBookings = bookings.filter(b => b.date === today);
 
-  const bookedCount = todayBookings.filter(b => b.status === 'booked' || b.status === 'confirmed' || b.status === 'active' || b.status === 'rebooked').length;
+  const bookedCount = todayBookings.filter(b => isActiveBookingStatus(b.status)).length;
   const verifiedCount = todayBookings.filter(b => b.verified === true || b.isVerified === true || b.status === 'verified').length;
   const currentServing = localStorage.getItem('currentToken') || '10';
   const collectedCount = todayBookings.filter(b => b.status === 'collected').length;
@@ -614,10 +666,10 @@ window.addNotification = function (title, message, type = 'success') {
   if (!list) return;
 
   const item = document.createElement('div');
-  item.className = `notification-item ${type}`;
+  item.className = `notification-item ${escapeHtml(type)}`;
   item.innerHTML = `
-    <h4>${title}</h4>
-    <p>${message}</p>
+    <h4>${escapeHtml(title)}</h4>
+    <p>${escapeHtml(message)}</p>
     <span class="time">${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
   `;
 
@@ -628,7 +680,7 @@ window.addNotification = function (title, message, type = 'success') {
   if (hub && !hub.classList.contains('active')) {
     const badge = document.getElementById('notif-count');
     badge.style.display = 'flex';
-    badge.textContent = parseInt(badge.textContent) + 1;
+    badge.textContent = (parseInt(badge.textContent, 10) || 0) + 1;
   }
 
   // Trigger sound/vibrate if needed
@@ -686,17 +738,26 @@ window.closeAdminScanner = function () {
 function onScanSuccess(decodedText, decodedResult) {
   try {
     let code = String(decodedText).trim();
+    let parsedData = null;
     try {
-      const data = JSON.parse(decodedText);
-      if (data && data.id) {
-        code = String(data.id).trim();
+      parsedData = JSON.parse(decodedText);
+      if (parsedData && parsedData.id) {
+        code = String(parsedData.id).trim();
+      } else if (parsedData && parsedData.bookingId) {
+        code = String(parsedData.bookingId).trim();
+      } else if (parsedData && (parsedData.card || parsedData.rationCard)) {
+        code = String(parsedData.card || parsedData.rationCard).trim();
       }
     } catch (e) {
-      // If it's not JSON, assume raw ID
+      // If it's not JSON, assume raw ID or ration card
     }
 
     const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-    const bIndex = bookings.findIndex(b => b && b.id && String(b.id) === code);
+    let bIndex = bookings.findIndex(b => b && String(b.id) === code);
+    if (bIndex === -1 && code) {
+      // Also match by ration card number
+      bIndex = bookings.findIndex(b => b && (String(b.rationCard) === code || (parsedData && String(b.rationCard) === String(parsedData.card || parsedData.rationCard))));
+    }
 
 
     if (bIndex !== -1) {
@@ -1062,30 +1123,54 @@ document.addEventListener('DOMContentLoaded', () => {
   initSocket();
 
   // Check authentication on protected pages
-  const protectedPages = ['dashboard.html', 'booking.html', 'admin.html', 'gov.html', 'admin-stock.html', 'token-screen.html'];
+  const protectedPages = ['dashboard.html', 'booking.html', 'rebook.html', 'wallet.html', 'admin.html', 'admin-stock.html'];
   const isAdminPage = currentPage === 'admin.html' || currentPage === 'admin-stock.html';
-  const isCustomerPage = currentPage === 'dashboard.html' || currentPage === 'booking.html';
+  const isCustomerPage = currentPage === 'dashboard.html' || currentPage === 'booking.html' || currentPage === 'rebook.html' || currentPage === 'wallet.html';
 
   if (protectedPages.includes(currentPage)) {
     const user = JSON.parse(localStorage.getItem('user'));
-    if (!user) {
+    const token = getAuthToken();
+    if (!user || !token || isJwtTokenExpired(token)) {
+      localStorage.removeItem('user');
+      localStorage.removeItem('authToken');
       if (isAdminPage) {
         window.location.href = 'admin-login.html';
+        return;
       } else {
         window.location.href = 'customer-login.html';
+        return;
       }
     } else {
       // Role-based access
       if (isAdminPage && user.role !== 'admin') {
         alert('Access denied: Admin only');
         window.location.href = 'dashboard.html';
+        return;
       }
 
       if (isCustomerPage && user.role !== 'user') {
         alert('Access denied: Customer only');
         window.location.href = 'index.html';
+        return;
       }
+
+      // Verify token with backend (handles server restarts / rotated secrets)
+      apiFetch('/api/auth/me').then(res => {
+        if (!res.ok) redirectToPortalLogin();
+      }).catch(() => {});
     }
+  }
+
+  // Sync system pause status from backend
+  if (['dashboard.html', 'booking.html', 'rebook.html', 'admin.html'].includes(currentPage)) {
+    fetch(`${BACKEND_URL}/api/system/status`)
+      .then(r => r.ok ? r.json() : null)
+      .then(status => {
+        if (status && typeof status.bookingsPaused === 'boolean') {
+          syncPauseStateUI(status.bookingsPaused);
+        }
+      })
+      .catch(() => {});
   }
 
   // Logout button
@@ -1096,6 +1181,7 @@ document.addEventListener('DOMContentLoaded', () => {
         window.cctvStream.getTracks().forEach(track => track.stop());
       }
       localStorage.removeItem('user');
+      localStorage.removeItem('authToken');
       window.location.href = 'index.html';
     });
   }
@@ -1260,12 +1346,15 @@ document.addEventListener('DOMContentLoaded', () => {
               }
             }
 
-            // SAVE SESSION IMMEDIATELY
+            // SAVE SESSION WITH SIGNED TOKEN
+            if (result.token) {
+              localStorage.setItem('authToken', result.token);
+            }
             localStorage.setItem('user', JSON.stringify({
               name: result.name,
               role: 'user',
               rationCard: result.rationCard,
-              phone: (result.userData && result.userData.phone) ? result.userData.phone : '+918247087380'
+              phone: (result.userData && result.userData.phone) ? result.userData.phone : ''
             }));
 
             localStorage.setItem('userData_' + result.rationCard, JSON.stringify({
@@ -1281,92 +1370,20 @@ document.addEventListener('DOMContentLoaded', () => {
               window.location.href = 'dashboard.html';
             });
           } else {
-            console.warn("Backend login returned non-200, activating fallback:", result);
-            throw new Error(result.error || "Login fallback needed");
+            const msg = result.error || 'Login failed. Please check your 12-digit Ration Card number.';
+            if (errorEl) {
+              errorEl.textContent = msg;
+              errorEl.style.display = 'block';
+            }
+            alert(msg);
           }
         } catch (err) {
-          console.warn("Backend disconnected. Using Local Fallback Mode for Login:", err);
-
-          // Fallback login
-          let userName = "Citizen Cardholder";
-          if (rationCard === '231234567890') userName = "Ganesh";
-          else if (rationCard === '214785236985') userName = "Srinu";
-          else if (rationCard === '258741369258') userName = "Kiran";
-          else if (rationCard === '241478529632') userName = "Vamsi";
-          else if (rationCard === '269631478965') userName = "Bhanu";
-          else if (rationCard === '314159265358') userName = "Ramesh";
-          else if (rationCard === '271828182845') userName = "Lakshmi";
-
-          const userPhone = "+918247087380";
-
-          let fallbackFamily = [{ name: userName, relation: 'Self' }];
-          if (rationCard === '231234567890') {
-            fallbackFamily.push(
-              { name: 'Srilatha', relation: 'Wife' },
-              { name: 'Radha', relation: 'Child' },
-              { name: 'Balarama', relation: 'Child' }
-            );
-          } else if (rationCard === '214785236985') {
-            fallbackFamily.push(
-              { name: 'Lakshmi', relation: 'Spouse' },
-              { name: 'Mahesh', relation: 'Child' },
-              { name: 'Divya', relation: 'Child' },
-              { name: 'Teja', relation: 'Child' }
-            );
-          } else if (rationCard === '258741369258') {
-            fallbackFamily.push(
-              { name: 'Anusha', relation: 'Spouse' },
-              { name: 'Rohit', relation: 'Child' }
-            );
-          } else if (rationCard === '241478529632') {
-            fallbackFamily.push(
-              { name: 'Kavya', relation: 'Spouse' },
-              { name: 'Akhil', relation: 'Child' },
-              { name: 'Harsha', relation: 'Child' }
-            );
-          } else if (rationCard === '269631478965') {
-            fallbackFamily.push(
-              { name: 'Rani', relation: 'Spouse' },
-              { name: 'Siva', relation: 'Child' },
-              { name: 'Priya', relation: 'Child' }
-            );
-          } else if (rationCard === '314159265358') {
-            fallbackFamily.push(
-              { name: 'Sujatha', relation: 'Spouse' }
-            );
-          } else if (rationCard === '271828182845') {
-            fallbackFamily.push(
-              { name: 'Ramesh', relation: 'Spouse' },
-              { name: 'Arjun', relation: 'Child' },
-              { name: 'Bhuvana', relation: 'Child' },
-              { name: 'Chetan', relation: 'Child' },
-              { name: 'Devi', relation: 'Child' }
-            );
-          } else {
-            for (let i = 1; i < 4; i++) {
-              fallbackFamily.push({ name: 'Family Member ' + i, relation: 'Dependent' });
-            }
+          console.error('Login request failed:', err);
+          if (errorEl) {
+            errorEl.textContent = 'Unable to reach authentication server. Please try again.';
+            errorEl.style.display = 'block';
           }
-
-          // SAVE SESSION IMMEDIATELY
-          localStorage.setItem('user', JSON.stringify({
-            name: userName,
-            role: 'user',
-            rationCard: rationCard,
-            phone: userPhone
-          }));
-
-          localStorage.setItem('userData_' + rationCard, JSON.stringify({
-            name: userName,
-            rationCard: rationCard,
-            family: fallbackFamily,
-            quota: { rice: 10, wheat: 5, sugar: 2, oil: 2, dal: 1 }
-          }));
-
-          // TRIGGER BIOMETRIC SCAN BEFORE REDIRECT
-          window.startBiometricVerification(() => {
-            window.location.href = 'dashboard.html';
-          });
+          alert('Unable to reach authentication server. Please verify the server is running and try again.');
         }
       });
     }
@@ -1388,12 +1405,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (familyList) {
           familyList.innerHTML = '';
-          userData.family.forEach(member => {
+          (userData.family || []).forEach(member => {
             const li = document.createElement('li');
             li.style.padding = "4px 0";
             li.style.fontSize = "0.95rem";
             li.style.color = "#334155";
-            li.innerHTML = `👤 <strong>${member.name}</strong>`;
+            li.innerHTML = `👤 <strong>${escapeHtml(member.name)}</strong>`;
             familyList.appendChild(li);
           });
         }
@@ -1439,7 +1456,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div class="ai-avatar">🤖</div>
                 <h3 style="margin-bottom: 0.5rem; position: relative; z-index: 1;">Smart Re-book AI Assistance</h3>
                 <p style="margin-bottom: 1.5rem; font-size: 0.95rem; opacity: 0.9; position: relative; z-index: 1;">
-                    Namaste ${userData.name}! We noticed you missed your slot on <strong>${expired.date}</strong>. 
+                    Namaste ${escapeHtml(userData.name)}! We noticed you missed your slot on <strong>${escapeHtml(expired.date)}</strong>. 
                     The shop is empty right now – would you like to book for the next 1 hour?
                 </p>
                 <div style="display: flex; gap: 1rem; position: relative; z-index: 1;">
@@ -1458,7 +1475,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Render Real-time Active Time Slot Banner
     const activeSlotBanner = document.getElementById('active-slot-banner');
-    const activeBooking = myBookings.find(b => b.status === 'booked' || b.status === 'rebooked' || b.status === 'Active');
+    const activeBooking = myBookings.find(b => isActiveBookingStatus(b.status));
     
     if (activeSlotBanner) {
       if (activeBooking) {
@@ -1468,10 +1485,11 @@ document.addEventListener('DOMContentLoaded', () => {
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
               <div>
                 <span style="font-size: 0.75rem; background: rgba(255,255,255,0.25); padding: 4px 12px; border-radius: 20px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase;">⏰ ACTIVE BOOKED TIME SLOT</span>
-                <h3 style="margin: 8px 0 4px 0; color: white; font-size: 1.6rem; font-weight: 800;">Time Slot: ${activeBooking.time}</h3>
-                <p style="margin: 0; opacity: 0.9; font-size: 0.95rem;">📅 Date: <strong>${activeBooking.date}</strong> &nbsp;|&nbsp; 📍 FPS Center: <strong>Central Counter</strong></p>
+                <h3 style="margin: 8px 0 4px 0; color: white; font-size: 1.6rem; font-weight: 800;">Time Slot: ${escapeHtml(activeBooking.time)}</h3>
+                <p style="margin: 0; opacity: 0.9; font-size: 0.95rem;">📅 Date: <strong>${escapeHtml(activeBooking.date)}</strong> &nbsp;|&nbsp; 📍 FPS Center: <strong>Central Counter</strong></p>
               </div>
-              <div style="display: flex; gap: 10px;">
+              <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                <button type="button" onclick="window.showDigitalPassModalForActive()" class="btn" style="background: linear-gradient(135deg, #4f46e5, #7c3aed); color: white; border: none; border-radius: 10px; padding: 10px 18px; cursor: pointer; font-weight: 700; box-shadow: 0 4px 12px rgba(79, 70, 229, 0.35);">🪪 View / Download Pass</button>
                 <button type="button" onclick="openDashboardSlotsSection('reschedule')" class="btn" style="background: rgba(255,255,255,0.2); color: white; border: 1px solid rgba(255,255,255,0.4); border-radius: 10px; padding: 10px 18px; cursor: pointer; font-weight: 700;">🔄 Change Slot</button>
               </div>
             </div>
@@ -1489,27 +1507,21 @@ document.addEventListener('DOMContentLoaded', () => {
         tbody.innerHTML = '<tr><td colspan="6">No bookings yet.</td></tr>';
       } else {
         myBookings.forEach(b => {
-          const showQr = b.status === 'booked' || b.status === 'collected' || b.status === 'rebooked' || b.status === 'Active';
-          const payload = encodeURIComponent(JSON.stringify({
-            id: b.id,
-            name: b.customerName,
-            date: b.date,
-            time: b.time
-          }));
+          const showQr = isActiveBookingStatus(b.status) || String(b.status).toLowerCase() === 'collected';
 
-          const containerId = `qrcode-table-${b.id}`;
+          const containerId = `qrcode-table-${String(b.id).replace(/[^a-zA-Z0-9_-]/g, '')}`;
           const qrImg = showQr
             ? `<div style="text-align:center; display:flex; flex-direction:column; align-items:center; gap:6px;">
-                 <div id="${containerId}" style="width:70px; height:70px; display:flex; align-items:center; justify-content:center; background:white; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); overflow:hidden;"></div>
-                 <button class="btn" style="padding: 4px 8px; font-size: 0.7rem; background: #3b82f6; border: none; border-radius: 4px;" onclick="window.downloadOfflineQR('${containerId}', '${b.id}')">⬇️ Download QR</button>
+                 <button class="btn" style="padding: 6px 12px; font-size: 0.8rem; background: linear-gradient(135deg, #4f46e5, #7c3aed); color: white; border: none; border-radius: 8px; font-weight: 700; cursor: pointer; box-shadow: 0 2px 6px rgba(79, 70, 229, 0.25);" onclick="window.showDigitalPassModalById('${escapeHtml(b.id)}')">🪪 View / Download Pass</button>
+                 <div id="${containerId}" style="display:none;"></div>
                </div>`
-            : `<span style="color:#94a3b8; font-size:0.8rem; font-style:italic;">${translations[localStorage.getItem('language') || 'en'][b.status] || b.status}</span>`;
+            : `<span style="color:#94a3b8; font-size:0.8rem; font-style:italic;">${escapeHtml((translations[localStorage.getItem('language') || 'en'] || {})[b.status] || b.status)}</span>`;
 
           let itemsText = '-';
-          const sel = b.selectedItems || ['rice', 'wheat', 'sugar', 'oil'];
+          const sel = getBookingItemsList(b, ['rice', 'wheat', 'sugar', 'oil']);
           if (sel && sel.length > 0) {
             const uData = JSON.parse(localStorage.getItem('userData_' + (b.rationCard || '1234567890'))) || {};
-            const members = uData.family_members || (uData.family ? uData.family.length : 4);
+            const members = uData.family_members || (uData.family ? uData.family.length : (b.family_members || 4));
             let textParts = [];
             if (sel.includes('rice')) textParts.push(`🍚 ${members * 5}kg`);
             if (sel.includes('wheat')) textParts.push(`🌾 ${members * 1}kg`);
@@ -1521,28 +1533,36 @@ document.addEventListener('DOMContentLoaded', () => {
             itemsText = textParts.join(', ') || 'None';
           }
 
+          const statusKey = String(b.status || 'booked').toLowerCase();
           const row = document.createElement('tr');
           row.innerHTML = `
-              <td style="font-size: 0.85rem; color: #64748b; font-family: monospace;">#${b.id}</td>
-              <td>${b.date}</td>
-              <td>${b.time}</td>
-              <td style="font-size: 0.8rem; color: #64748b; font-weight: 500;">${itemsText}</td>
-              <td><span class="badge badge-${b.status.toLowerCase()}">${translations[localStorage.getItem('language') || 'en'][b.status] || b.status}</span></td>
+              <td style="font-size: 0.85rem; color: #64748b; font-family: monospace;">#${escapeHtml(b.id)}</td>
+              <td>${escapeHtml(b.date)}</td>
+              <td>${escapeHtml(b.time)}</td>
+              <td style="font-size: 0.8rem; color: #64748b; font-weight: 500;">${escapeHtml(itemsText)}</td>
+              <td><span class="badge badge-${escapeHtml(statusKey)}">${escapeHtml((translations[localStorage.getItem('language') || 'en'] || {})[b.status] || b.status)}</span></td>
               <td>${qrImg}</td>
             `;
           tbody.appendChild(row);
 
           if (showQr) {
-            if (typeof QRCode !== 'undefined') {
-              new QRCode(document.getElementById(containerId), {
-                text: payload,
-                width: 70,
-                height: 70,
-                correctLevel: QRCode.CorrectLevel.M
-              });
-            } else {
-              console.warn('QRCode library not loaded, falling back to online QR API');
-              document.getElementById(containerId).innerHTML = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=70x70&data=${payload}" style="width:100%; height:100%;">`;
+            const tableQrEl = document.getElementById(containerId);
+            if (tableQrEl) {
+              if (typeof QRCode !== 'undefined') {
+                try {
+                  new QRCode(tableQrEl, {
+                    text: String(b.id),
+                    width: 70,
+                    height: 70,
+                    correctLevel: QRCode.CorrectLevel.M
+                  });
+                } catch (tErr) {
+                  console.warn('Table QR fallback:', tErr);
+                  tableQrEl.innerHTML = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=70x70&data=${encodeURIComponent(String(b.id))}" style="width:100%; height:100%;">`;
+                }
+              } else {
+                tableQrEl.innerHTML = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=70x70&data=${encodeURIComponent(String(b.id))}" style="width:100%; height:100%;">`;
+              }
             }
           }
         });
@@ -1647,24 +1667,7 @@ document.addEventListener('DOMContentLoaded', () => {
       { time: '4–5 PM', capacity: 30 }
     ];
 
-    // Helper to normalize and compare slot time strings across formats
-    function getNormalizedSlotRange(str) {
-      if (!str) return '';
-      const match = str.match(/(\d+)(?::\d+)?\s*(AM|PM)?\s*[-–—]\s*(\d+)(?::\d+)?\s*(AM|PM)/i);
-      if (!match) return str.replace(/\s+/g, '').toUpperCase();
-      const startH = parseInt(match[1], 10);
-      const endH = parseInt(match[3], 10);
-      const endAmpm = match[4].toUpperCase();
-      let startAmpm = match[2] ? match[2].toUpperCase() : (startH === 12 ? 'PM' : (startH >= 8 && startH < 12 ? 'AM' : endAmpm));
-      return `${startH}${startAmpm}-${endH}${endAmpm}`;
-    }
-
-    function isSlotMatching(t1, t2) {
-      if (!t1 || !t2) return false;
-      return getNormalizedSlotRange(t1) === getNormalizedSlotRange(t2);
-    }
-
-    // Clean, standard 12-hour formatted time display (e.g. 8:00 AM – 9:00 AM, 11:00 AM – 12:00 PM)
+    // Helper to normalize and format slot display
     function formatSlotDisplay(str) {
       if (!str) return '';
       const match = str.match(/(\d+)(?::\d+)?\s*(AM|PM)?\s*[-–—]\s*(\d+)(?::\d+)?\s*(AM|PM)/i);
@@ -1693,11 +1696,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
-      // Count actual bookings for this date and time in 100% REAL TIME
-      const actualCount = allBookings.filter(b => 
+      // Count actual bookings for this date and time in 100% REAL TIME (from public token counts or local bookings)
+      const publicTokens = JSON.parse(localStorage.getItem('publicTokens') || '[]');
+      const countSource = publicTokens.length > 0 ? publicTokens : allBookings;
+      const actualCount = countSource.filter(b => 
         b.date === chosenDate && 
         isSlotMatching(b.time, slot.time) && 
-        b.status !== 'cancelled'
+        isActiveBookingStatus(b.status)
       ).length;
 
       const totalBooked = Math.min(slot.capacity, actualCount);
@@ -1909,20 +1914,27 @@ document.addEventListener('DOMContentLoaded', () => {
     if (existingBooking) {
       const change = confirm(`You already have an active booking on ${chosenDate} for ${existingBooking.time}.\n\nWould you like to reschedule it to ${slotTime}?`);
       if (change) {
-        existingBooking.time = slotTime;
-        localStorage.setItem('bookings', JSON.stringify(allBookings));
+        try {
+          const res = await apiFetch('/api/bookings', {
+            method: 'POST',
+            body: JSON.stringify({ ...existingBooking, time: slotTime, reschedule: true })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            alert(data.error || 'Failed to reschedule slot.');
+            return;
+          }
+          existingBooking.time = slotTime;
+          if (data.hash) existingBooking.hash = data.hash;
+          localStorage.setItem('bookings', JSON.stringify(allBookings));
 
-        // Sync change
-        fetch(`${BACKEND_URL}/api/bookings`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(existingBooking)
-        }).catch(() => {});
-
-        alert(`✅ Slot rescheduled to ${slotTime} successfully!`);
-        window.closeDashboardQuickPanel();
-        window.closeDashboardSlotsSection();
-        window.renderCustomerBookings();
+          alert(`✅ Slot rescheduled to ${slotTime} successfully!`);
+          window.closeDashboardQuickPanel();
+          window.closeDashboardSlotsSection();
+          window.renderCustomerBookings();
+        } catch (err) {
+          alert('Network error while rescheduling slot.');
+        }
         return;
       } else {
         return;
@@ -1936,39 +1948,47 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    const userData = JSON.parse(localStorage.getItem('userData_' + (user.rationCard || ''))) || {};
     const newBooking = {
       id: Date.now(),
       customerName: user.name,
       collectorName: user.name,
       rationCard: user.rationCard,
-      phone: user.phone || '+918247087380',
+      phone: user.phone || '0000000000',
       date: chosenDate,
       time: slotTime,
       status: 'booked',
-      selectedItems: selectedItems
+      selectedItems: selectedItems,
+      age: userData.age || 35,
+      district: userData.district || 'Hyderabad',
+      family_members: userData.family_members || 3,
+      monthly_income: userData.monthly_income || 5000
     };
 
-    allBookings.push(newBooking);
-    localStorage.setItem('bookings', JSON.stringify(allBookings));
-
-    // Cloud sync
     try {
-      fetch(`${BACKEND_URL}/api/bookings`, {
+      const response = await apiFetch('/api/bookings', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newBooking)
-      }).catch(err => console.error("Cloud Sync Error:", err));
-    } catch(e) {}
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        alert(result.error || 'Could not confirm booking.');
+        return;
+      }
 
-    // Emit socket event if connected
-    if (socket && socket.connected) {
-      socket.emit('new-booking', newBooking);
+      const savedBooking = { ...newBooking, ...result };
+      allBookings.push(savedBooking);
+      localStorage.setItem('bookings', JSON.stringify(allBookings));
+
+      window.closeDashboardQuickPanel();
+      window.closeDashboardSlotsSection();
+      window.renderCustomerBookings();
+
+      window.showDigitalPassModal(savedBooking, user);
+    } catch (err) {
+      console.error('Booking failed:', err);
+      alert('Unable to reach server to confirm booking.');
     }
-
-    alert(`🎉 Booking Confirmed!\n\nSlot: ${slotTime}\nDate: ${chosenDate}\nBooking ID: #${newBooking.id}\n\nYour digital pass has been updated!`);
-    window.closeDashboardQuickPanel();
-    window.closeDashboardSlotsSection();
-    window.renderCustomerBookings();
   };
 
   if (currentPage === 'dashboard.html') {
@@ -2036,10 +2056,12 @@ document.addEventListener('DOMContentLoaded', () => {
     } else {
       dateInput.min = toISODate(today);
     }
+    dateInput.max = toISODate(nextWeek);
 
     const urlParams = new URLSearchParams(window.location.search);
     const preDate = urlParams.get('date');
     const preSlot = urlParams.get('slot');
+    const rescheduleId = urlParams.get('reschedule');
 
     if (preDate) {
       dateInput.value = preDate;
@@ -2063,12 +2085,13 @@ document.addEventListener('DOMContentLoaded', () => {
     function renderSlots(slotData) {
       slotsContainer.innerHTML = '';
 
-      const allBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+      const publicTokens = JSON.parse(localStorage.getItem('publicTokens') || '[]');
+      const allBookings = publicTokens.length > 0 ? publicTokens : JSON.parse(localStorage.getItem('bookings') || '[]');
       const selectedDate = dateInput.value;
-      const actualBookingsForDate = allBookings.filter(b => b.date === selectedDate && b.status !== 'cancelled');
+      const actualBookingsForDate = allBookings.filter(b => b.date === selectedDate && isActiveBookingStatus(b.status));
 
       const dynamicSlots = slotData.map(slot => {
-        const actualCount = actualBookingsForDate.filter(b => b.time === slot.time).length;
+        const actualCount = actualBookingsForDate.filter(b => isSlotMatching(b.time, slot.time)).length;
         const totalBooked = Math.min(slot.capacity, slot.booked + actualCount);
         return {
           ...slot,
@@ -2104,7 +2127,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
 
-        const isPreSelected = preSlot && slot.time === preSlot && !isPastSlot && slot.booked < slot.capacity;
+        const isPreSelected = preSlot && isSlotMatching(slot.time, preSlot) && !isPastSlot && slot.booked < slot.capacity;
 
         const slotDiv = document.createElement('div');
         slotDiv.className = `slot-card ${(slot.booked >= slot.capacity || isPastSlot) ? 'disabled' : ''} ${isPreSelected ? 'selected' : ''}`;
@@ -2135,9 +2158,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function checkDailyLimit(selectedDate) {
-      const allBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-      const dailyBookings = allBookings.filter(b => b.date === selectedDate && b.status === 'booked');
-      return dailyBookings.length < 270;
+      const publicTokens = JSON.parse(localStorage.getItem('publicTokens') || '[]');
+      const allBookings = publicTokens.length > 0 ? publicTokens : JSON.parse(localStorage.getItem('bookings') || '[]');
+      const dailyBookings = allBookings.filter(b => b.date === selectedDate && isActiveBookingStatus(b.status));
+      return dailyBookings.length < 200;
     }
 
     dateInput.addEventListener('change', () => {
@@ -2201,19 +2225,28 @@ document.addEventListener('DOMContentLoaded', () => {
 
       // --- FRAUD DETECTION LOGIC ---
 
-      // 1. Multiple Active Bookings Detection
+      // 1. Multiple Active Bookings Detection (unless explicitly rescheduling)
       const userActiveBookings = allBookings.filter(b =>
         b.rationCard === user.rationCard &&
-        (b.status === 'booked' || b.status === 'rebooked')
+        isActiveBookingStatus(b.status) &&
+        (!rescheduleId || String(b.id) !== String(rescheduleId))
       );
-      if (userActiveBookings.length > 0) {
-        alert(`🚨 FRAUD ALERT: You already have an active booking for ${userActiveBookings[0].date}. Multiple active bookings are strictly prohibited to prevent hoarding. Please use or cancel your existing booking first.`);
+      if (userActiveBookings.length > 0 && !rescheduleId) {
+        const viewPass = confirm(`ℹ️ You already have an active booking for ${userActiveBookings[0].date} (${userActiveBookings[0].time}).\n\nClick OK to view & download your Digital Pass with QR Code, or Cancel to return.`);
+        if (viewPass) {
+          window.showDigitalPassModal(userActiveBookings[0], user);
+        }
         return;
       }
 
       // 2. Duplicate Ration Card Detection (Ensures card isn't used twice for same date)
       const rationCard = user.rationCard || '1234567890';
-      const duplicateCard = allBookings.find(b => b.rationCard === rationCard && b.date === date && b.status !== 'cancelled');
+      const duplicateCard = allBookings.find(b =>
+        b.rationCard === rationCard &&
+        b.date === date &&
+        isActiveBookingStatus(b.status) &&
+        (!rescheduleId || String(b.id) !== String(rescheduleId))
+      );
       if (duplicateCard) {
         alert("🚨 DUPLICATE CARD ALERT: This ration card has already been used for a booking on this date.");
         return;
@@ -2256,10 +2289,10 @@ document.addEventListener('DOMContentLoaded', () => {
         <div style="background:white; padding:2rem; border-radius:16px; text-align:center; max-width:90%; width: 400px; color:#1e293b; box-shadow: 0 10px 25px rgba(0,0,0,0.5);">
           <h2 style="margin-bottom:15px; color:#3b82f6; font-weight:800;">Review Details</h2>
           <div style="text-align: left; background: #f8fafc; padding: 15px; border-radius: 8px; margin-bottom: 20px; border-left: 4px solid #3b82f6;">
-            <p style="margin: 8px 0; font-size: 1.05rem;"><strong>📅 Date:</strong> ${date}</p>
-            <p style="margin: 8px 0; font-size: 1.05rem;"><strong>⏰ Time:</strong> ${slot.time}</p>
-            <p style="margin: 8px 0; font-size: 1.05rem;"><strong>🛒 Items:</strong> ${displayItems}</p>
-            <p style="margin: 8px 0; font-size: 1.05rem;"><strong>👤 Collector:</strong> ${collectorName}</p>
+            <p style="margin: 8px 0; font-size: 1.05rem;"><strong>📅 Date:</strong> ${escapeHtml(date)}</p>
+            <p style="margin: 8px 0; font-size: 1.05rem;"><strong>⏰ Time:</strong> ${escapeHtml(slot.time)}</p>
+            <p style="margin: 8px 0; font-size: 1.05rem;"><strong>🛒 Items:</strong> ${escapeHtml(displayItems)}</p>
+            <p style="margin: 8px 0; font-size: 1.05rem;"><strong>👤 Collector:</strong> ${escapeHtml(collectorName)}</p>
           </div>
           <div style="display: flex; gap: 10px; justify-content: center;">
              <button id="btn-confirm-yes" class="btn" style="flex: 1; background:#10b981; color:white; border:none; padding:12px; font-weight:bold; font-size:1.1rem;">Confirm ✅</button>
@@ -2277,34 +2310,29 @@ document.addEventListener('DOMContentLoaded', () => {
         document.body.removeChild(confirmOverlay);
 
         const newBooking = {
-          id: Date.now(),
+          ...(rescheduleId ? { id: rescheduleId, reschedule: true } : {}),
           customerName: user.name,
           collectorName: user.name,
           rationCard: rationCard,
           role: user.role,
-          phone: user.phone || '+918247087380', // Updated to your number
+          phone: user.phone || '0000000000',
           date,
           time: slot.time,
-          status: 'booked',
+          status: rescheduleId ? 'rebooked' : 'booked',
+          isPriority: isEmergency,
           emergency: isEmergency,
           selectedItems: selectedItems
         };
 
-        allBookings.push(newBooking);
-        localStorage.setItem('bookings', JSON.stringify(allBookings));
-
-        // --- SYNC TO BACKEND CLOUD ---
-        const userData = JSON.parse(localStorage.getItem('userData_' + (user.rationCard || '1234567890'))) || {};
-        const ageCap = Math.floor(Math.random() * 50) + 20; // Simulated age check
-
+        // --- SYNC TO BACKEND CLOUD FIRST ---
+        const userData = JSON.parse(localStorage.getItem('userData_' + (user.rationCard || ''))) || {};
         let finalBooking = newBooking;
         try {
-          const response = await fetch(`${BACKEND_URL}/api/bookings`, {
+          const response = await apiFetch('/api/bookings', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               ...newBooking,
-              age: userData.age || ageCap,
+              age: userData.age || 35,
               district: userData.district || 'Hyderabad',
               family_members: userData.family_members || 3,
               monthly_income: userData.monthly_income || 5000,
@@ -2316,79 +2344,40 @@ document.addEventListener('DOMContentLoaded', () => {
             })
           });
 
-          if (response.ok) {
-            finalBooking = await response.json();
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            alert(payload.error || 'Booking failed on server. Please try again.');
+            return;
           }
+          finalBooking = { ...newBooking, ...payload };
+          const idx = allBookings.findIndex(b => String(b.id) === String(finalBooking.id));
+          if (idx !== -1) allBookings[idx] = finalBooking;
+          else allBookings.push(finalBooking);
+          localStorage.setItem('bookings', JSON.stringify(allBookings));
         } catch (err) {
           console.error('Cloud Sync Failed:', err);
+          alert('Unable to reach server to complete booking.');
+          return;
         }
 
-        // --- MULTI-CHANNEL NOTIFICATIONS (Simulated APIs) ---
-        const customerPhone = user.phone || '9988776655';
+        // --- MULTI-CHANNEL NOTIFICATIONS ---
+        const customerPhone = user.phone || '0000000000';
         const message = `Hello ${user.name}, your ration slot is confirmed for ${date} at ${slot.time}. Booking ID: ${finalBooking.id}. Thank you - Digital Ration Team.`;
 
         sendSMSNotification(customerPhone, message);
         sendWhatsAppNotification(customerPhone, message);
 
-        // triggerNativeNotification('✅ Ration Confirmed', `Booking ${finalBooking.id} is confirmed for ${date}. ID: ${finalBooking.id}`); // Keeping this logic from original
-        if ('Notification' in window && Notification.permission === 'granted') {
+        if ('Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) {
           navigator.serviceWorker.ready.then(registration => {
             registration.showNotification('✅ Ration Confirmed', {
               body: `Booking ${finalBooking.id} confirmed for ${date}.`,
-              icon: 'assets/icon-192.png'
+              icon: 'images/smart-pds-logo.png'
             });
           });
         }
 
-        const payload = encodeURIComponent(JSON.stringify({
-          id: finalBooking.id,
-          name: finalBooking.customerName,
-          date: finalBooking.date,
-          time: finalBooking.time
-        }));
-        const overlay = document.createElement('div');
-        overlay.style.position = 'fixed';
-        overlay.style.top = '0';
-        overlay.style.left = '0';
-        overlay.style.width = '100%';
-        overlay.style.height = '100%';
-        overlay.style.background = 'rgba(0,0,0,1)';
-        overlay.style.display = 'flex';
-        overlay.style.flexDirection = 'column';
-        overlay.style.alignItems = 'center';
-        overlay.style.justifyContent = 'center';
-        overlay.style.zIndex = '999999';
-        overlay.innerHTML = `
-        <div style="background:white; padding:2rem; border-radius:16px; text-align:center; max-width:90%; color:#1e293b; box-shadow: 0 10px 25px rgba(0,0,0,0.5);">
-          <div style="font-size:3rem; margin-bottom:10px;">✅</div>
-          <h2 style="color:var(--success); margin-bottom:10px; font-weight:800;">Booking Confirmed!</h2>
-          <p style="margin-bottom:15px; font-size:1.1rem;">ID: <strong>${finalBooking.id}</strong> | ${date} at ${slot.time}</p>
-          
-          <div style="background:#fee2e2; border-left:4px solid var(--danger); padding:10px; border-radius:8px; margin-bottom:20px; text-align:left;">
-            <p style="color:var(--danger); font-size:0.95rem; font-weight:700; margin:0;">⚠️ OFFLINE MODE READY</p>
-            <p style="color:#991b1b; font-size:0.85rem; margin:5px 0 0 0;">Download this QR Code now. If the shop loses internet or you don't have signal, just show the saved image!</p>
-          </div>
-          
-          <div id="qrcode-booking-confirm" style="width:220px; height:220px; margin:0 auto 20px auto; border-radius:12px; border:4px solid #f1f5f9; box-shadow: 0 4px 10px rgba(0,0,0,0.1); display:flex; align-items:center; justify-content:center; background:white; overflow:hidden;"></div>
-          <br>
-          <button class="btn" style="background:#3b82f6; width:100%; border:none; padding:12px; font-size:1.1rem; margin-bottom:12px; font-weight:bold;" onclick="window.downloadOfflineQR('qrcode-booking-confirm', '${finalBooking.id}')">⬇️ Download to Gallery</button>
-          <button class="btn btn-secondary" style="width:100%; padding:10px; border:none; background:#f1f5f9; color:#475569;" onclick="window.location.href='dashboard.html'">Go to Dashboard</button>
-        </div>
-      `;
-        document.body.appendChild(overlay);
-
-        if (typeof QRCode !== 'undefined') {
-          new QRCode(document.getElementById('qrcode-booking-confirm'), {
-            text: payload,
-            width: 220,
-            height: 220,
-            correctLevel: QRCode.CorrectLevel.M
-          });
-        } else {
-          console.warn('QRCode library not loaded, falling back to online QR API');
-          document.getElementById('qrcode-booking-confirm').innerHTML = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${payload}" style="width:100%; height:100%;">`;
-        }
-
+        // Immediately present the Digital Pass with QR Code matching design
+        window.showDigitalPassModal(finalBooking, user);
       }); // End of btn-confirm-yes listener
     });
 
@@ -2439,24 +2428,33 @@ document.addEventListener('DOMContentLoaded', () => {
     if (pauseBtn) {
       const isPaused = localStorage.getItem('bookingsPaused') === 'true';
       pauseBtn.textContent = isPaused ? 'Resume Bookings' : 'Pause New Bookings';
-      pauseBtn.onclick = () => {
+      pauseBtn.onclick = async () => {
         const paused = localStorage.getItem('bookingsPaused') !== 'true';
-        localStorage.setItem('bookingsPaused', paused);
-        pauseBtn.textContent = paused ? 'Resume Bookings' : 'Pause New Bookings';
-
-        if (paused) {
-          // Server Issue Feature: Simulate sending notification
-          const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-          const today = new Date().toISOString().split('T')[0];
-          const affected = bookings.filter(b => b.date === today && b.status === 'booked');
-
-          if (affected.length > 0) {
-            alert(`System Notification Sent to ${affected.length} customers: "Due to technical issue, your slot is rescheduled"`);
-          } else {
-            alert('Bookings paused. No pending bookings for today to notify.');
+        try {
+          const res = await apiFetch('/api/admin/pause-bookings', {
+            method: 'POST',
+            body: JSON.stringify({ paused })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            alert(data.error || 'Failed to update booking pause state.');
+            return;
           }
-        } else {
-          alert('Bookings resumed.');
+          syncPauseStateUI(data.paused);
+          if (data.paused) {
+            const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+            const today = getLocalISODate();
+            const affected = bookings.filter(b => b.date === today && isActiveBookingStatus(b.status));
+            if (affected.length > 0) {
+              alert(`Bookings paused across all portals. ${affected.length} active booking(s) for today.`);
+            } else {
+              alert('Bookings paused across all portals.');
+            }
+          } else {
+            alert('Bookings resumed across all portals.');
+          }
+        } catch (err) {
+          alert('Unable to reach server to update pause state.');
         }
       };
     }
@@ -2473,10 +2471,10 @@ document.addEventListener('DOMContentLoaded', () => {
       return timeA.localeCompare(timeB);
     });
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalISODate();
     const allTodayBookings = bookings.filter(b => b.date === today);
-    const todayBookings = allTodayBookings.filter(b => b.status === 'booked' || b.status === 'active' || b.status === 'confirmed');
-    const historyAndFuture = bookings.filter(b => b.date !== today || (b.status !== 'booked' && b.status !== 'active' && b.status !== 'confirmed'));
+    const todayBookings = allTodayBookings.filter(b => isActiveBookingStatus(b.status));
+    const historyAndFuture = bookings.filter(b => b.date !== today || !isActiveBookingStatus(b.status));
 
     const currentHour = new Date().getHours();
     let currentSlot = '';
@@ -2498,7 +2496,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (todayTotalEl) todayTotalEl.textContent = allTodayBookings.length;
     if (currentHourEl) {
-      const currentHourCount = todayBookings.filter(b => b.time === currentSlot && b.status === 'booked').length;
+      const currentHourCount = todayBookings.filter(b => isSlotMatching(b.time, currentSlot)).length;
       currentHourEl.textContent = currentHourCount;
     }
     if (servedTodayEl) servedTodayEl.textContent = servedToday;
@@ -2572,8 +2570,8 @@ document.addEventListener('DOMContentLoaded', () => {
           if (sel.includes('wheat')) textParts.push(`🌾 ${members * 1}kg`);
           if (sel.includes('sugar')) textParts.push(`🍬 ${members * 0.5}kg`);
           if (sel.includes('oil')) textParts.push(`🧴 1L`);
-          if (sel.includes('dal')) textParts.push(`🥣 ${members * 1}kg`);
-          if (sel.includes('salt')) textParts.push(`🧂 ${members * 1}kg`);
+          if (sel.includes('dal')) textParts.push(`🥣 1kg`);
+          if (sel.includes('salt')) textParts.push(`🧂 1kg`);
           if (sel.includes('soap')) textParts.push(`🧼 2pcs`);
 
           itemsTakenText = textParts.join(', ') || 'None';
@@ -2581,16 +2579,16 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       const displayName = b.collectorName && b.collectorName !== b.customerName ?
-        `${b.customerName} <br><small style="color:#64748b;">(Collecting: ${b.collectorName})</small>` :
-        b.customerName;
+        `${escapeHtml(b.customerName)} <br><small style="color:#64748b;">(Collecting: ${escapeHtml(b.collectorName)})</small>` :
+        escapeHtml(b.customerName);
 
       row.innerHTML = `
           <td>${b.isPriority ? '<span style="color:#eab308;" title="Senior Citizen Priority">⭐</span> ' : ''}${displayName}</td>
-          <td style="font-size: 0.85rem; color: #64748b; font-family: monospace;">#${b.id}</td>
-          <td>${b.date}</td>
-          <td>${b.time}</td>
-          <td><span class="badge badge-${currentStatus}">${translations[lang][currentStatus] || b.status}</span></td>
-          <td style="font-size: 0.8rem; color: #64748b; font-weight: 500;">${itemsTakenText}</td>
+          <td style="font-size: 0.85rem; color: #64748b; font-family: monospace;">#${escapeHtml(b.id)}</td>
+          <td>${escapeHtml(b.date)}</td>
+          <td>${escapeHtml(b.time)}</td>
+          <td><span class="badge badge-${escapeHtml(currentStatus)}">${escapeHtml(translations[lang][currentStatus] || b.status)}</span></td>
+          <td style="font-size: 0.8rem; color: #64748b; font-weight: 500;">${escapeHtml(itemsTakenText)}</td>
           <td style="min-width: 260px;">
             <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
               ${(currentStatus === 'booked' || currentStatus === 'active' || currentStatus === 'confirmed' || currentStatus === 'rebooked' || currentStatus === 'rescheduled') ? `
@@ -2619,19 +2617,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
   window.markCollected = function (id) {
     let bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-    const booking = bookings.find(b => b.id === id);
+    const booking = bookings.find(b => String(b.id) === String(id));
     if (!booking) return;
 
-    let selectedItems = booking.selectedItems;
-    if (!selectedItems && booking.items_taken && booking.items_taken !== 'none') {
-      selectedItems = booking.items_taken.split(',').map(s => s.trim());
-    } else if (!selectedItems) {
-      selectedItems = ['rice', 'wheat', 'sugar', 'oil', 'dal', 'salt', 'soap'];
-    }
+    const selectedItems = getBookingItemsList(booking, ['rice', 'wheat', 'sugar', 'oil', 'dal', 'salt', 'soap']);
 
     const html = `
       <h2 style="margin-bottom:10px; color: var(--accent);">🛒 Select Items to Distribute</h2>
-      <p style="margin-bottom: 15px; color:#64748b;">Review and confirm items to give to <strong>${booking.customerName}</strong></p>
+      <p style="margin-bottom: 15px; color:#64748b;">Review and confirm items to give to <strong>${escapeHtml(booking.customerName)}</strong></p>
       <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; background: rgba(0,0,0,0.05); padding: 15px; border-radius: 8px; border: 1px solid rgba(0,0,0,0.1); margin-bottom: 20px; text-align: left;">
         <label style="display: flex; align-items: center; gap: 8px; font-size: 0.9rem; cursor: pointer; color: #1e293b;">
           <input type="checkbox" name="dist-items" value="rice" ${selectedItems.includes('rice') ? 'checked' : ''}> 🍚 Rice
@@ -2670,39 +2663,55 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
-  window.finalizeCollection = function (id, items) {
+  window.finalizeCollection = async function (id, items) {
     let bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-    const booking = bookings.find(b => b.id === id);
+    const booking = bookings.find(b => String(b.id) === String(id));
     if (!booking) return;
+
+    const uData = JSON.parse(localStorage.getItem('userData_' + (booking.rationCard || ''))) || {};
+    const members = uData.family_members || (uData.family ? uData.family.length : (booking.family_members || 4));
+
+    try {
+      const response = await apiFetch('/api/update-status', {
+        method: 'POST',
+        body: JSON.stringify({
+          id,
+          status: 'collected',
+          family_members: members,
+          items: items,
+          items_taken: items.join(', '),
+          hash: booking.hash
+        })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        alert(result.error || 'Failed to mark booking as collected.');
+        return;
+      }
+    } catch (err) {
+      console.error('Cloud Update Failed:', err);
+      alert('Unable to reach server to record ration distribution.');
+      return;
+    }
 
     booking.status = 'collected';
     booking.selectedItems = items;
     booking.items_taken = items.join(', ');
     localStorage.setItem('bookings', JSON.stringify(bookings));
 
-    // Reduce stock dynamically based on family members
-    const uData = JSON.parse(localStorage.getItem('userData_' + (booking.rationCard || '1234567890'))) || {};
-    const members = uData.family_members || (uData.family ? uData.family.length : 4);
     const stock = JSON.parse(localStorage.getItem('stock') || '{}');
-
-    if (items.includes('rice')) stock.rice -= (members * 5);
-    if (items.includes('wheat')) stock.wheat -= (members * 1);
-    if (items.includes('sugar')) stock.sugar -= (members * 0.5);
-    if (items.includes('oil') && stock.oil !== undefined) stock.oil -= 1;
-    if (items.includes('dal') && stock.dal !== undefined) stock.dal -= 1;
-    if (items.includes('salt') && stock.salt !== undefined) stock.salt -= 1;
-    if (items.includes('soap') && stock.soap !== undefined) stock.soap -= 2;
+    if (items.includes('rice')) stock.rice = Math.max(0, (stock.rice || 0) - (members * 5));
+    if (items.includes('wheat')) stock.wheat = Math.max(0, (stock.wheat || 0) - (members * 1));
+    if (items.includes('sugar')) stock.sugar = Math.max(0, (stock.sugar || 0) - (members * 0.5));
+    if (items.includes('oil') && stock.oil !== undefined) stock.oil = Math.max(0, stock.oil - 1);
+    if (items.includes('dal') && stock.dal !== undefined) stock.dal = Math.max(0, stock.dal - 1);
+    if (items.includes('salt') && stock.salt !== undefined) stock.salt = Math.max(0, stock.salt - 1);
+    if (items.includes('soap') && stock.soap !== undefined) stock.soap = Math.max(0, stock.soap - 2);
     localStorage.setItem('stock', JSON.stringify(stock));
-
-    // Sync with Cloud
-    fetch(`${BACKEND_URL}/api/update-status`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, status: 'collected', family_members: members, items: items, items_taken: items.join(', ') })
-    }).catch(err => console.error('Cloud Update Failed:', err));
 
     if (typeof window.closeModal === 'function') window.closeModal();
     window.renderAdminDashboard();
+    if (typeof initCharts === 'function') initCharts();
 
     // Show high-tech verification animation
     const overlay = document.createElement('div');
@@ -2712,7 +2721,7 @@ document.addEventListener('DOMContentLoaded', () => {
     <div class="shield-container">
       <div class="shield-icon">🛡️</div>
       <div class="shield-text">Verified</div>
-      <p style="color:rgba(255,255,255,0.7); margin-top:10px;">Ration Released for ${booking.customerName}</p>
+      <p style="color:rgba(255,255,255,0.7); margin-top:10px;">Ration Released for ${escapeHtml(booking.customerName)}</p>
     </div>
     `;
     document.body.appendChild(overlay);
@@ -2722,22 +2731,21 @@ document.addEventListener('DOMContentLoaded', () => {
       overlay.style.transition = 'opacity 0.5s ease-out';
       setTimeout(() => {
         overlay.remove();
-        location.reload();
       }, 500);
-    }, 2000);
+    }, 1800);
   };
 
   window.verifyDetails = function (id) {
     let bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-    const booking = bookings.find(b => b.id === id);
+    const booking = bookings.find(b => String(b.id) === String(id));
     if (!booking) return;
 
-    const uData = JSON.parse(localStorage.getItem('userData_' + (booking.rationCard || '1234567890'))) || {};
+    const uData = JSON.parse(localStorage.getItem('userData_' + (booking.rationCard || ''))) || {};
     let familyOptions = '';
     if (uData && uData.family && Array.isArray(uData.family)) {
-      familyOptions = uData.family.map(m => `<option value="${m.name}">${m.name} (${m.relation})</option>`).join('');
+      familyOptions = uData.family.map(m => `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)} (${escapeHtml(m.relation)})</option>`).join('');
     } else {
-      familyOptions = `<option value="${booking.customerName}">${booking.customerName}</option>`;
+      familyOptions = `<option value="${escapeHtml(booking.customerName)}">${escapeHtml(booking.customerName)}</option>`;
     }
 
     const html = `
@@ -2767,7 +2775,7 @@ document.addEventListener('DOMContentLoaded', () => {
   window.openItemsModal = function (id) {
     const collectorName = document.getElementById('admin-collector-name').value;
     let currentBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-    const bIndex = currentBookings.findIndex(b => b.id === id);
+    const bIndex = currentBookings.findIndex(b => String(b.id) === String(id));
     if (bIndex !== -1) {
         currentBookings[bIndex].collectorName = collectorName;
         localStorage.setItem('bookings', JSON.stringify(currentBookings));
@@ -2775,9 +2783,9 @@ document.addEventListener('DOMContentLoaded', () => {
     window.markCollected(id);
   };
 
-  window.adminReschedule = function (id) {
+  window.adminReschedule = async function (id) {
     let bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-    const booking = bookings.find(b => b.id === id);
+    const booking = bookings.find(b => String(b.id) === String(id));
     if (!booking) return;
 
     const newDate = prompt("Enter new date (YYYY-MM-DD):", booking.date);
@@ -2796,37 +2804,45 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    booking.date = newDate;
-    booking.time = newTime;
-    localStorage.setItem('bookings', JSON.stringify(bookings));
+    try {
+      const res = await apiFetch('/api/update-status', {
+        method: 'POST',
+        body: JSON.stringify({ id, date: newDate, time: newTime })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(data.error || 'Failed to reschedule booking.');
+        return;
+      }
+      booking.date = newDate;
+      booking.time = newTime;
+      if (data.booking && data.booking.hash) booking.hash = data.booking.hash;
+      localStorage.setItem('bookings', JSON.stringify(bookings));
 
-    // Real-time Cloud Reschedule Sync
-    fetch(`${BACKEND_URL}/api/update-status`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, date: newDate, time: newTime })
-    }).catch(err => console.error('Cloud Reschedule Update Failed:', err));
-
-    window.renderAdminDashboard();
-    alert(`Booking rescheduled successfully to ${newDate} ${newTime}.`);
+      window.renderAdminDashboard();
+      alert(`Booking rescheduled successfully to ${newDate} ${newTime}.`);
+    } catch (err) {
+      console.error('Cloud Reschedule Update Failed:', err);
+      alert('Unable to reach server to reschedule booking.');
+    }
   };
 
   window.showVerificationPanel = function (id) {
     const lang = localStorage.getItem('language') || 'en';
     const t = translations[lang];
     const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-    const booking = bookings.find(b => b.id === id);
+    const booking = bookings.find(b => String(b.id) === String(id));
     if (!booking) return;
 
     const userData = JSON.parse(localStorage.getItem('userData_' + (booking.rationCard || '1234567890'))) || {};
-    const members = userData.family_members || (userData.family ? userData.family.length : 4);
+    const members = userData.family_members || (userData.family ? userData.family.length : (booking.family_members || 4));
 
     let familyHtml = '<ul style="list-style:none; padding:0; text-align:left; margin:15px 0;">';
     if (userData.family) {
       userData.family.forEach(m => {
         familyHtml += `<li style="padding:10px 0; border-bottom:1px solid #f1f5f9; display:flex; justify-content:space-between;">
-          <span style="font-weight:600; color:#1e293b;">${m.name}</span>
-          <span style="color:#64748b; font-size:0.8rem;">${m.relation}</span>
+          <span style="font-weight:600; color:#1e293b;">${escapeHtml(m.name)}</span>
+          <span style="color:#64748b; font-size:0.8rem;">${escapeHtml(m.relation)}</span>
         </li>`;
       });
     } else {
@@ -2834,7 +2850,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     familyHtml += '</ul>';
 
-    const items = booking.selectedItems || ['rice', 'wheat', 'sugar', 'oil', 'dal', 'salt', 'soap'];
+    const items = getBookingItemsList(booking, ['rice', 'wheat', 'sugar', 'oil', 'dal', 'salt', 'soap']);
     let itemsHtml = `
       <div style="background:#f8fafc; border-left:4px solid #3b82f6; padding:15px; border-radius:12px; margin-top:15px;">
         <h3 style="font-size:1rem; color:#1e293b; margin-bottom:10px;">Items Distributed</h3>
@@ -2843,26 +2859,26 @@ document.addEventListener('DOMContentLoaded', () => {
           ${items.includes('wheat') ? `<li>🌾 Wheat: ${members * 1}kg</li>` : ''}
           ${items.includes('sugar') ? `<li>🍬 Sugar: ${members * 0.5}kg</li>` : ''}
           ${items.includes('oil') ? `<li>🧴 Oil: 1L</li>` : ''}
-          ${items.includes('dal') ? `<li>🥣 Dal: ${members * 1}kg</li>` : ''}
-          ${items.includes('salt') ? `<li>🧂 Salt: ${members * 1}kg</li>` : ''}
+          ${items.includes('dal') ? `<li>🥣 Dal: 1kg</li>` : ''}
+          ${items.includes('salt') ? `<li>🧂 Salt: 1kg</li>` : ''}
           ${items.includes('soap') ? `<li>🧼 Soap: 2pcs</li>` : ''}
         </ul>
       </div>
     `;
 
     const content = `
-      <h2 style="margin-bottom:10px; color:var(--primary);">🛡️ ${t.verificationPanel || 'Verification Panel'}</h2>
-      <p><strong>${t.customerLabel}:</strong> ${booking.customerName}</p>
-      <p><strong>${t.status}:</strong> <span class="badge badge-collected">COLLECTED</span></p>
+      <h2 style="margin-bottom:10px; color:var(--primary);">🛡️ ${escapeHtml(t.verificationPanel || 'Verification Panel')}</h2>
+      <p><strong>${escapeHtml(t.customerLabel)}:</strong> ${escapeHtml(booking.customerName)}</p>
+      <p><strong>${escapeHtml(t.status)}:</strong> <span class="badge badge-collected">COLLECTED</span></p>
       <div style="background:#f8fafc; padding:15px; border-radius:12px; margin-top:15px;">
-        <h3 style="font-size:1rem;">${t.familyDetails}</h3>
+        <h3 style="font-size:1rem;">${escapeHtml(t.familyDetails)}</h3>
         ${familyHtml}
       </div>
       ${itemsHtml}
       <div style="margin-top:20px; color:#10b981; font-weight:700; font-size:1.1rem; text-align:center;">
         ✅ Identity Verified Successfully
       </div>
-      <button class="btn" style="margin-top:20px; width:100%; background:var(--secondary);" onclick="closeModal()">${t.closePanel}</button>
+      <button class="btn" style="margin-top:20px; width:100%; background:var(--secondary);" onclick="closeModal()">${escapeHtml(t.closePanel)}</button>
     `;
     showModal(content);
   };
@@ -2904,7 +2920,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!rationCard) return alert("Please enter a Ration Card number.");
 
     const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-    const currentMonthPrefix = new Date().toISOString().slice(0, 7); // e.g., "2024-03"
+    const currentMonthPrefix = getLocalISODate().slice(0, 7);
 
     const userBookings = bookings.filter(b =>
       b.rationCard === rationCard &&
@@ -2949,9 +2965,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     contentDiv.innerHTML = `
       <div style="background:#f8fafc; padding:15px; border-radius:12px; margin-top:15px;">
-        <h3 style="font-size:1.1rem; color:#1e293b; margin-bottom:10px;">Distribution for ${currentMonthPrefix}</h3>
-        <p style="font-size:0.95rem; margin-bottom:5px;"><strong>Customer Name:</strong> ${userBookings[0].customerName || 'Unknown'}</p>
-        <p style="font-size:0.95rem; margin-bottom:5px;"><strong>Family Members:</strong> ${members}</p>
+        <h3 style="font-size:1.1rem; color:#1e293b; margin-bottom:10px;">Distribution for ${escapeHtml(currentMonthPrefix)}</h3>
+        <p style="font-size:0.95rem; margin-bottom:5px;"><strong>Customer Name:</strong> ${escapeHtml(userBookings[0].customerName || 'Unknown')}</p>
+        <p style="font-size:0.95rem; margin-bottom:5px;"><strong>Family Members:</strong> ${Number(members)}</p>
         <p style="font-size:0.95rem;"><strong>Times Collected:</strong> ${userBookings.length}</p>
         ${itemsHtml}
       </div>
@@ -2977,11 +2993,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const isValid = !!b.hash;
 
         row.innerHTML = `
-            <td>${b.customerName}</td>
-            <td>${b.date}</td>
-            <td>${b.time}</td>
-            <td><span class="status-badge ${b.status}">${b.status}</span></td>
-            <td style="font-family: monospace; font-size: 0.7rem; color: #64748b;">${b.hash ? b.hash.substring(0, 16) + '...' : 'SEC_RECOVERY_' + Math.floor(Math.random() * 10000)}</td>
+            <td>${escapeHtml(b.customerName)}</td>
+            <td>${escapeHtml(b.date)}</td>
+            <td>${escapeHtml(b.time)}</td>
+            <td><span class="status-badge ${escapeHtml(b.status)}">${escapeHtml(b.status)}</span></td>
+            <td style="font-family: monospace; font-size: 0.7rem; color: #64748b;">${b.hash ? escapeHtml(b.hash.substring(0, 16)) + '...' : 'UNVERIFIED'}</td>
             <td style="text-align:center;">
                ${isValid ? '<span style="color:#10b981; font-weight:bold;">✅ VERIFIED</span>' : '<span style="color:#ef4444; font-weight:bold;">⚠️ TAMPERED</span>'}
             </td>
@@ -3005,6 +3021,22 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ---------- ADMIN STOCK & DASHBOARD SHARED LOGIC ----------
+  window.syncShipmentsFromServer = async function() {
+    if (!getAuthToken()) return;
+    try {
+      const res = await apiFetch('/api/gov/shipments');
+      if (!res.ok) return;
+      const list = await res.json();
+      if (Array.isArray(list)) {
+        const pending = list.filter(s => s.status !== 'Delivered');
+        localStorage.setItem('pendingShipments', JSON.stringify(pending));
+        window.renderPendingShipments();
+      }
+    } catch (err) {
+      console.warn('Could not fetch server shipments:', err);
+    }
+  };
+
   window.renderPendingShipments = function() {
     const pendingTbody = document.getElementById('pending-shipments-body');
     if (!pendingTbody) return;
@@ -3019,18 +3051,18 @@ document.addEventListener('DOMContentLoaded', () => {
     pendingTbody.innerHTML = shipments.map(s => `
       <tr class="shipment-row">
         <td>
-          <div style="font-size: 0.75rem; color: #64748b; margin-bottom: 4px;">${s.date}</div>
-          <div style="font-weight: bold; color: #1e293b;">Gov Distribution</div>
+          <div style="font-size: 0.75rem; color: #64748b; margin-bottom: 4px;">${escapeHtml(s.date)}</div>
+          <div style="font-weight: bold; color: #1e293b;">${escapeHtml(s.shop || 'Gov Distribution')}</div>
         </td>
-        <td style="font-weight: 600;">${s.rice} kg</td>
-        <td style="font-weight: 600;">${s.wheat} kg</td>
-        <td style="font-weight: 600;">${s.sugar} kg</td>
-        <td style="font-weight: 600;">${s.oil} L</td>
-        <td style="font-weight: 600;">${s.dal} kg</td>
-        <td style="font-weight: 600;">${s.salt || 0} kg</td>
-        <td style="font-weight: 600;">${s.soap || 0} pcs</td>
+        <td style="font-weight: 600;">${Number(s.rice || 0)} kg</td>
+        <td style="font-weight: 600;">${Number(s.wheat || 0)} kg</td>
+        <td style="font-weight: 600;">${Number(s.sugar || 0)} kg</td>
+        <td style="font-weight: 600;">${Number(s.oil || 0)} L</td>
+        <td style="font-weight: 600;">${Number(s.dal || 0)} kg</td>
+        <td style="font-weight: 600;">${Number(s.salt || 0)} kg</td>
+        <td style="font-weight: 600;">${Number(s.soap || 0)} pcs</td>
         <td>
-          <button class="btn accept-btn" onclick="window.acceptShipment(${s.id})">
+          <button class="btn accept-btn" onclick="window.acceptShipment(${Number(s.id)})">
              <span>🚚 Accept</span>
           </button>
         </td>
@@ -3040,7 +3072,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   window.applyManualStock = async function() {
     const items = ['rice', 'wheat', 'sugar', 'oil', 'dal', 'salt', 'soap'];
-    let adminStock = JSON.parse(localStorage.getItem('stock')) || { rice: 0, wheat: 0, sugar: 0, oil: 0, dal: 0, salt: 0, soap: 0 };
     let updates = [];
 
     items.forEach(item => {
@@ -3048,9 +3079,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (input) {
         const delta = parseFloat(input.value) || 0;
         if (delta !== 0) {
-          adminStock[item] = (adminStock[item] || 0) + delta;
           updates.push({ item, delta });
-          input.value = 0; // Reset input
+          input.value = 0;
         }
       }
     });
@@ -3060,18 +3090,26 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    // Update Local
-    localStorage.setItem('stock', JSON.stringify(adminStock));
-    if (typeof renderStock === 'function') renderStock();
-
-    // Cloud Sync (non-blocking)
-    updates.forEach(upd => {
-      fetch(`${BACKEND_URL}/api/admin/stock`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ item: upd.item, delta: upd.delta })
-      }).catch(err => console.error(`Manual Cloud Sync Failed for ${upd.item}:`, err));
-    });
+    try {
+      let latestStock = null;
+      for (const upd of updates) {
+        const res = await apiFetch('/api/admin/stock', {
+          method: 'POST',
+          body: JSON.stringify({ item: upd.item, delta: upd.delta })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Failed updating ${upd.item}`);
+        latestStock = data;
+      }
+      if (latestStock) {
+        localStorage.setItem('stock', JSON.stringify(latestStock));
+        if (typeof renderStock === 'function') renderStock();
+      }
+    } catch (err) {
+      console.error('Manual Stock Sync Failed:', err);
+      alert(`❌ Stock update failed: ${err.message}`);
+      return;
+    }
 
     // Show toast
     const toast = document.createElement('div');
@@ -3094,36 +3132,31 @@ document.addEventListener('DOMContentLoaded', () => {
     let shipments = JSON.parse(localStorage.getItem('pendingShipments') || '[]');
     const idx = shipments.findIndex(s => s.id == id);
     if (idx === -1) return;
-    
-    const shipment = shipments[idx];
-    
-    // 1. Update local stock IMMEDIATELY
-    let adminStock = JSON.parse(localStorage.getItem('stock')) || { rice: 0, wheat: 0, sugar: 0, oil: 0, dal: 0, salt: 0, soap: 0 };
-    adminStock.rice += shipment.rice || 0;
-    adminStock.wheat += shipment.wheat || 0;
-    adminStock.sugar += shipment.sugar || 0;
-    adminStock.oil += shipment.oil || 0;
-    adminStock.dal += shipment.dal || 0;
-    adminStock.salt += shipment.salt || 0;
-    adminStock.soap += shipment.soap || 0;
-    localStorage.setItem('stock', JSON.stringify(adminStock));
-    
-    // 2. Update Gov History Status
-    let govHistory = JSON.parse(localStorage.getItem('govSupplyHistory') || '[]');
-    const histIdx = govHistory.findIndex(h => h.id == id);
-    if (histIdx !== -1) {
-      govHistory[histIdx].status = 'Delivered';
-      localStorage.setItem('govSupplyHistory', JSON.stringify(govHistory));
+
+    try {
+      const res = await apiFetch(`/api/admin/shipments/${encodeURIComponent(id)}/accept`, {
+        method: 'POST'
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(data.error || 'Failed to accept shipment.');
+        return;
+      }
+
+      if (data.stock) {
+        localStorage.setItem('stock', JSON.stringify(data.stock));
+      }
+      shipments.splice(idx, 1);
+      localStorage.setItem('pendingShipments', JSON.stringify(shipments));
+      if (typeof renderStock === 'function') renderStock();
+      window.renderPendingShipments();
+    } catch (err) {
+      console.error('Accept shipment failed:', err);
+      alert('Unable to reach server to accept shipment.');
+      return;
     }
 
-    // 3. Remove from pending and Update UI IMMEDIATELY
-    shipments.splice(idx, 1);
-    localStorage.setItem('pendingShipments', JSON.stringify(shipments));
-    
-    if (typeof renderStock === 'function') renderStock();
-    window.renderPendingShipments();
-    
-    // 4. Show confirmation Toast
+    // Show confirmation Toast
     const toast = document.createElement('div');
     toast.style = "position:fixed; bottom:20px; right:20px; background:#10b981; color:white; padding:15px 25px; border-radius:10px; box-shadow:0 10px 15px -3px rgba(0,0,0,0.1); z-index:9999; animation: slideIn 0.3s ease-out;";
     toast.innerHTML = `<div style="display:flex; align-items:center; gap:10px;">
@@ -3138,18 +3171,6 @@ document.addEventListener('DOMContentLoaded', () => {
       toast.style.animation = "slideOut 0.3s ease-in forwards";
       setTimeout(() => toast.remove(), 300);
     }, 3000);
-
-    // 5. Cloud Sync in background
-    const itemsToSync = ['rice', 'wheat', 'sugar', 'oil', 'dal', 'salt', 'soap'];
-    for (const item of itemsToSync) {
-      if (shipment[item] > 0) {
-        fetch(`${BACKEND_URL}/api/admin/stock`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ item, delta: shipment[item] })
-        }).catch(err => console.error(`Cloud Sync Failed for ${item}:`, err));
-      }
-    }
   };
 
   // ---------- ADMIN STOCK PAGE SPECIFIC ----------
@@ -3158,7 +3179,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const alertDiv = document.getElementById('low-stock-alert');
 
     function renderStock() {
-      const stock = JSON.parse(localStorage.getItem('stock'));
+      const stock = JSON.parse(localStorage.getItem('stock') || '{}');
       const lang = localStorage.getItem('language') || 'en';
       if(!tbody) return;
       tbody.innerHTML = '';
@@ -3169,8 +3190,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const displayName = translations[lang][item] || (item.charAt(0).toUpperCase() + item.slice(1));
         const unit = item === 'soap' ? 'pcs' : 'kg';
         row.innerHTML = `
-            <td style="font-weight:600; color:#1e293b;">${displayName}</td>
-            <td style="text-align: right; font-weight:700; color:var(--primary); font-size:1rem;">${qty} ${unit}</td>
+            <td style="font-weight:600; color:#1e293b;">${escapeHtml(displayName)}</td>
+            <td style="text-align: right; font-weight:700; color:var(--primary); font-size:1rem;">${Number(qty || 0)} ${unit}</td>
           `;
         tbody.appendChild(row);
         if (qty < 50) lowStockItems.push(displayName);
@@ -3181,26 +3202,34 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     window.updateStock = async function (item, delta) {
-      const stock = JSON.parse(localStorage.getItem('stock'));
-      stock[item] += delta;
-      localStorage.setItem('stock', JSON.stringify(stock));
       try {
-        await fetch(`${BACKEND_URL}/api/admin/stock`, {
+        const res = await apiFetch('/api/admin/stock', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ item, delta })
         });
-      } catch (err) { console.error('Stock Sync Failed:', err); }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          alert(data.error || 'Stock update failed');
+          return;
+        }
+        localStorage.setItem('stock', JSON.stringify(data));
+      } catch (err) {
+        console.error('Stock Sync Failed:', err);
+        alert('Unable to reach server to update stock.');
+        return;
+      }
       renderStock();
     };
 
     renderStock();
     window.renderPendingShipments();
+    window.syncShipmentsFromServer();
   }
 
   // Initial call for main dashboard if table exists
   if (currentPage === 'admin.html') {
     window.renderPendingShipments();
+    window.syncShipmentsFromServer();
     // Start Live CCTV Clock immediately
     if (typeof window.startCCTVLiveClock === 'function') {
       window.startCCTVLiveClock();
@@ -3604,66 +3633,54 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ---------- ADMIN SIGNUP ----------
   if (currentPage === 'admin-signup.html') {
-    const adminAccountsJson = localStorage.getItem('adminAccounts');
     const user = JSON.parse(localStorage.getItem('user'));
-
-    console.log("Admin Signup Page detected. adminAccounts exists:", !!adminAccountsJson);
-
-    // If already logged in as admin, go to dashboard
-    if (user && user.role === 'admin') {
-      console.log("Admin already logged in. Redirecting to admin.html");
+    if (user && user.role === 'admin' && getAuthToken()) {
       window.location.href = 'admin.html';
       return;
     }
 
     const signupForm = document.getElementById('admin-signup-form');
     if (signupForm) {
-      signupForm.addEventListener('submit', (e) => {
+      signupForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const email = document.getElementById('admin-signup-email').value.trim().toLowerCase();
         const password = document.getElementById('admin-signup-password').value.trim();
         const confirmPassword = document.getElementById('admin-signup-confirm').value.trim();
+        const inviteInput = document.getElementById('admin-signup-invite');
+        const inviteCode = inviteInput ? inviteInput.value.trim() : '';
 
         if (password !== confirmPassword) {
-          alert('Passwords do not match.');
           alert('Passwords do not match. Please re-enter.');
           return;
         }
-
-        let adminAccounts = [];
-        try {
-          adminAccounts = JSON.parse(localStorage.getItem('adminAccounts') || '[]');
-          if (!Array.isArray(adminAccounts)) adminAccounts = [];
-        } catch (err) {
-          adminAccounts = [];
-        }
-
-        if (adminAccounts.some(acc => acc.email.trim().toLowerCase() === email)) {
-          alert('An admin account with this email already exists.');
+        if (password.length < 6) {
+          alert('Password must be at least 6 characters.');
           return;
         }
 
-        const accountData = { email, password };
-        adminAccounts.push(accountData);
-        localStorage.setItem('adminAccounts', JSON.stringify(adminAccounts));
-        
-        // Sync legacy key just in case
-        localStorage.setItem('adminAccount', JSON.stringify(accountData));
-
-        console.log("Admin account saved successfully:", { email });
-        alert(`Admin signup successful! Account created for: ${email}\nRedirecting to login...`);
-        window.location.href = `admin-login.html?registeredEmail=${encodeURIComponent(email)}`;
+        try {
+          const res = await apiFetch('/api/auth/admin/signup', {
+            method: 'POST',
+            body: JSON.stringify({ email, password, ...(inviteCode ? { inviteCode } : {}) })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            alert(data.error || 'Admin signup failed.');
+            return;
+          }
+          alert(`Admin signup successful! Account created for: ${email}\nRedirecting to login...`);
+          window.location.href = `admin-login.html?registeredEmail=${encodeURIComponent(email)}`;
+        } catch (err) {
+          console.error('Admin signup error:', err);
+          alert('Unable to reach server for signup.');
+        }
       });
     }
   }
 
   // ---------- ADMIN LOGIN ----------
   if (currentPage === 'admin-login.html') {
-    const adminAccountsJson = localStorage.getItem('adminAccounts');
     const user = JSON.parse(localStorage.getItem('user'));
-
-    console.log("Admin Login Page detected. adminAccounts exists:", !!adminAccountsJson);
-    // Pre-fill email if redirected from signup
     const urlParams = new URLSearchParams(window.location.search);
     const regEmail = urlParams.get('registeredEmail');
     const emailInput = document.getElementById('admin-email');
@@ -3671,50 +3688,35 @@ document.addEventListener('DOMContentLoaded', () => {
       emailInput.value = regEmail;
     }
 
-    // If already logged in as admin, go to dashboard
-    if (user && user.role === 'admin') {
-      console.log("Admin already logged in. Redirecting to admin.html");
+    if (user && user.role === 'admin' && getAuthToken()) {
       window.location.href = 'admin.html';
       return;
     }
 
     const loginForm = document.getElementById('admin-login-form');
     if (loginForm) {
-      loginForm.addEventListener('submit', (e) => {
+      loginForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const email = document.getElementById('admin-email').value.trim().toLowerCase();
         const password = document.getElementById('admin-password').value.trim();
 
-        let adminAccounts = [];
         try {
-          adminAccounts = JSON.parse(localStorage.getItem('adminAccounts') || '[]');
-          if (!Array.isArray(adminAccounts)) adminAccounts = [];
+          const res = await apiFetch('/api/auth/admin/login', {
+            method: 'POST',
+            body: JSON.stringify({ email, password })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.token) {
+            alert(data.error || 'Invalid email or password for admin.');
+            return;
+          }
+          localStorage.setItem('authToken', data.token);
+          localStorage.setItem('user', JSON.stringify({ name: data.user.name || data.user.email, email: data.user.email, role: 'admin' }));
+          window.location.href = 'admin.html';
         } catch (err) {
-          adminAccounts = [];
+          console.error('Admin login error:', err);
+          alert('Unable to reach server for authentication.');
         }
-
-        // Flexible match: exact email OR username prefix
-        const matchedAdmin = adminAccounts.find(acc => {
-          const accEmail = (acc.email || '').trim().toLowerCase();
-          const accUser = accEmail.split('@')[0];
-          const inputUser = email.split('@')[0];
-          return (accEmail === email || accUser === email || accEmail === inputUser) && acc.password === password;
-        });
-
-        if (matchedAdmin) {
-          localStorage.setItem('user', JSON.stringify({ name: matchedAdmin.email, role: 'admin' }));
-          window.location.href = 'admin.html';
-          return;
-        }
-
-        // Demo fallback credentials
-        if ((email === 'admin' || email === 'admin@gmail.com') && (password === 'admin' || password === 'admin123')) {
-          localStorage.setItem('user', JSON.stringify({ name: 'Admin', role: 'admin' }));
-          window.location.href = 'admin.html';
-          return;
-        }
-
-        alert('Invalid email or password for admin. Please verify your credentials or create an account via Sign Up.');
       });
     }
   }
@@ -3793,14 +3795,28 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // Global functions for buttons
-window.cancelBooking = function (id) {
+window.cancelBooking = async function (id) {
   let bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-  const index = bookings.findIndex(b => b.id === id);
-  if (index !== -1) {
+  const index = bookings.findIndex(b => String(b.id) === String(id));
+  if (index === -1) return;
+
+  try {
+    const res = await apiFetch('/api/update-status', {
+      method: 'POST',
+      body: JSON.stringify({ id, status: 'cancelled' })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      alert(data.error || 'Failed to cancel booking.');
+      return;
+    }
     bookings[index].status = 'cancelled';
     localStorage.setItem('bookings', JSON.stringify(bookings));
     alert('Booking cancelled.');
-    location.reload();
+    renderCurrentPage();
+  } catch (err) {
+    console.error('Cancel failed:', err);
+    alert('Unable to reach server to cancel booking.');
   }
 };
 
@@ -3880,16 +3896,23 @@ if (currentPage === 'rebook.html') {
     ];
 
     function checkDailyLimit(selectedDate) {
-      const allBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-      const dailyBookings = allBookings.filter(b => b.date === selectedDate && b.status === 'booked');
-      return dailyBookings.length < 270;
+      const publicTokens = JSON.parse(localStorage.getItem('publicTokens') || '[]');
+      const allBookings = publicTokens.length > 0 ? publicTokens : JSON.parse(localStorage.getItem('bookings') || '[]');
+      const dailyBookings = allBookings.filter(b => b.date === selectedDate && isActiveBookingStatus(b.status));
+      return dailyBookings.length < 200;
     }
 
     function renderRebookSlots() {
       slotsContainer.innerHTML = '';
-      slots.forEach((slot, index) => {
+      const publicTokens = JSON.parse(localStorage.getItem('publicTokens') || '[]');
+      const allBookings = publicTokens.length > 0 ? publicTokens : JSON.parse(localStorage.getItem('bookings') || '[]');
+      const selectedDate = dateInput.value;
+      const activeForDate = allBookings.filter(b => b.date === selectedDate && isActiveBookingStatus(b.status));
+
+      slots.forEach((slot) => {
+        const bookedCount = Math.min(slot.capacity, activeForDate.filter(b => isSlotMatching(b.time, slot.time)).length);
         // Disable past slots if booking for TODAY
-        const isToday = dateInput.value === toISODate(new Date());
+        const isToday = selectedDate === toISODate(new Date());
         let isPastSlot = false;
         if (isToday) {
           const currentHour = new Date().getHours();
@@ -3908,11 +3931,12 @@ if (currentPage === 'rebook.html') {
           }
         }
 
+        const spotsLeft = Math.max(0, slot.capacity - bookedCount);
         const slotDiv = document.createElement('div');
-        slotDiv.className = `slot-card ${(slot.booked >= slot.capacity || isPastSlot) ? 'disabled' : ''}`;
+        slotDiv.className = `slot-card ${(spotsLeft <= 0 || isPastSlot) ? 'disabled' : ''}`;
         slotDiv.innerHTML = `
-          <strong>${slot.time}</strong>
-          <span>${isPastSlot ? '🚫 Passed' : `Available: ${slot.capacity - slot.booked}`}</span>
+          <strong>${escapeHtml(slot.time)}</strong>
+          <span>${isPastSlot ? '🚫 Passed' : (spotsLeft <= 0 ? '❌ Full' : `Available: ${spotsLeft}`)}</span>
         `;
         slotDiv.addEventListener('click', () => {
           if (!slotDiv.classList.contains('disabled')) {
@@ -3940,7 +3964,12 @@ if (currentPage === 'rebook.html') {
       }
     });
 
-    rebookBtn.addEventListener('click', () => {
+    rebookBtn.addEventListener('click', async () => {
+      if (localStorage.getItem('bookingsPaused') === 'true') {
+        alert('Bookings are currently paused by administration.');
+        return;
+      }
+
       const selectedDate = dateInput.value;
       if (!selectedDate) {
         alert('Please select a date.');
@@ -3954,30 +3983,47 @@ if (currentPage === 'rebook.html') {
       }
 
       const user = JSON.parse(localStorage.getItem('user'));
+      if (!user) {
+        window.location.href = 'customer-login.html';
+        return;
+      }
+      const userData = JSON.parse(localStorage.getItem('userData_' + (user.rationCard || ''))) || {};
+      const allBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+      const existingOnDate = allBookings.find(b => b.rationCard === user.rationCard && b.date === selectedDate && isActiveBookingStatus(b.status));
       const newBooking = {
-        id: Date.now(),
+        ...(existingOnDate ? { id: existingOnDate.id, reschedule: true } : {}),
         customerName: user.name,
-        rationCard: user.rationCard || '1234567890',
-        phone: user.phone || '+918247087380',
+        rationCard: user.rationCard,
+        phone: user.phone || '0000000000',
         date: selectedDate,
         time: selectedSlot.querySelector('strong').textContent,
-        status: 'booked',
-        type: 'rebooked'
+        status: existingOnDate ? 'rebooked' : 'booked',
+        type: 'rebooked',
+        age: userData.age || 35,
+        district: userData.district || 'Hyderabad',
+        family_members: userData.family_members || 3
       };
 
-      const allBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-      allBookings.push(newBooking);
-      localStorage.setItem('bookings', JSON.stringify(allBookings));
-
-      // --- SYNC TO BACKEND CLOUD ---
-      fetch(`${BACKEND_URL}/api/bookings`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newBooking)
-      }).catch(err => console.error('Cloud Sync Failed:', err));
-
-      alert(`Re-booking successful! Your slot is confirmed for ${selectedDate}.`);
-      window.location.href = 'dashboard.html';
+      try {
+        const res = await apiFetch('/api/bookings', {
+          method: 'POST',
+          body: JSON.stringify(newBooking)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          alert(data.error || 'Could not rebook slot.');
+          return;
+        }
+        const saved = { ...newBooking, ...data };
+        const idx = allBookings.findIndex(b => String(b.id) === String(saved.id));
+        if (idx !== -1) allBookings[idx] = saved;
+        else allBookings.push(saved);
+        localStorage.setItem('bookings', JSON.stringify(allBookings));
+        window.showDigitalPassModal(saved, user);
+      } catch (err) {
+        console.error('Cloud Sync Failed:', err);
+        alert('Unable to reach server to complete rebooking.');
+      }
     });
 
     // Trigger initial render
@@ -3992,13 +4038,13 @@ window.simulateEmailReport = function () {
 
   console.log("%c 📫 AUTO-REPORT: Syncing daily logs with gov.reports@gmail.com...", "color: #4f46e5; font-weight: bold;");
 };
-setTimeout(simulateEmailReport, 10000);
-setInterval(simulateEmailReport, 180000);
+setTimeout(() => { if (typeof window.simulateEmailReport === 'function') window.simulateEmailReport(); }, 10000);
+setInterval(() => { if (typeof window.simulateEmailReport === 'function') window.simulateEmailReport(); }, 180000);
 
 // ---------- ADMIN EXPORT UTILITIES (PDF / EXCEL) ----------
 window.adminExportPDF = function () {
   const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-  const today = new Date().toISOString().split('T')[0];
+  const today = getLocalISODate();
   const todayBookings = bookings.filter(b => b.date === today);
 
   if (todayBookings.length === 0) {
@@ -4040,7 +4086,7 @@ window.adminExportPDF = function () {
 
 window.adminExportExcel = function () {
   const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-  const today = new Date().toISOString().split('T')[0];
+  const today = getLocalISODate();
   const todayBookings = bookings.filter(b => b.date === today);
 
   if (todayBookings.length === 0) {
@@ -4112,24 +4158,22 @@ window.submitFeedback = async function () {
   };
 
   try {
-    const res = await fetch(`${BACKEND_URL}/api/feedback`, {
+    const res = await apiFetch('/api/feedback', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(feedbackData)
     });
     if (res.ok) {
       const data = await res.json();
       localStorage.setItem('feedbackSubmitted', 'true');
       localStorage.setItem('feedbackSentiment', data.sentiment);
-      showSuccessUI(data.sentiment);
+      showSuccessUI(escapeHtml(data.sentiment));
+    } else {
+      const errData = await res.json().catch(() => ({}));
+      alert(errData.error || 'Unable to submit feedback.');
     }
   } catch (err) {
     console.error('Feedback failed:', err);
-    // Offline / Backend disconnected fallback
-    localStorage.setItem('feedbackSubmitted', 'true');
-    const dummySentiment = currentRating > 3 ? "Happy 😊 (Offline Mode)" : "Neutral 😐 (Offline Mode)";
-    localStorage.setItem('feedbackSentiment', dummySentiment);
-    showSuccessUI(dummySentiment);
+    alert('Unable to reach server to submit feedback.');
   }
 };
 
@@ -4176,7 +4220,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <p style="color: green; font-weight: bold; font-size: 1.1rem;">✅ Thank you for your feedback!</p>
                     <div style="margin-top:10px; padding:10px; background:#f1f5f9; border-radius:10px;">
                       <span style="font-size:0.8rem; color:var(--text-muted);">AI Sentiment Result:</span><br>
-                      <strong style="font-size:1.2rem;">${savedSentiment}</strong>
+                      <strong style="font-size:1.2rem;">${escapeHtml(savedSentiment)}</strong>
                     </div>
                     <button onclick="resetFeedbackForm()" class="btn btn-secondary" style="margin-top: 15px; padding: 8px 16px; font-size: 0.9rem;">Submit New Feedback</button>
                   </div>
@@ -4231,8 +4275,12 @@ window.sendChatMessage = function () {
   if (!msg) return;
 
   const chatBody = document.getElementById('chatbot-messages');
-  chatBody.innerHTML += `<div class="msg user">${msg}</div>`;
+  const userMsgEl = document.createElement('div');
+  userMsgEl.className = 'msg user';
+  userMsgEl.textContent = msg;
+  chatBody.appendChild(userMsgEl);
   input.value = '';
+  chatBody.scrollTop = chatBody.scrollHeight;
 
   // AI Reply Simulation
   setTimeout(() => {
@@ -4244,7 +4292,10 @@ window.sendChatMessage = function () {
     if (Lmsg.includes('emergency')) reply = "Emergency slots are for seniors and disabled citizens. Select 'Emergency' when booking.";
     if (Lmsg.includes('hi') || Lmsg.includes('hello')) reply = "Hello! 👋 I am your Ration Assistant. How can I help you book or check rations today?";
 
-    chatBody.innerHTML += `<div class="msg bot">${reply}</div>`;
+    const botMsgEl = document.createElement('div');
+    botMsgEl.className = 'msg bot';
+    botMsgEl.textContent = reply;
+    chatBody.appendChild(botMsgEl);
     chatBody.scrollTop = chatBody.scrollHeight;
   }, 1000);
 };
@@ -4331,6 +4382,399 @@ window.downloadOfflineQR = async function (urlOrContainerId, id) {
   }
 };
 
+window.downloadDigitalPassCard = function (qrContainerId, passData) {
+  try {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+
+    // High resolution 2x scale: 440 x 580 CSS px -> 880 x 1160 device px
+    const width = 440;
+    const height = 580;
+    const scale = 2;
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    ctx.scale(scale, scale);
+
+    function drawRoundedRect(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
+    // 1. Draw Card Background with gradient
+    drawRoundedRect(0, 0, width, height, 24);
+    ctx.save();
+    ctx.clip();
+
+    const grad = ctx.createLinearGradient(0, 0, width, height);
+    grad.addColorStop(0, '#4f46e5');
+    grad.addColorStop(1, '#7c3aed');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    // 2. Draw 'DIGITAL PASS' ribbon at top-right corner
+    ctx.save();
+    ctx.translate(width - 45, 45);
+    ctx.rotate((45 * Math.PI) / 180);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.fillRect(-100, -14, 200, 28);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('DIGITAL PASS', 0, 0);
+    ctx.restore();
+
+    // 3. User Name
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 24px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(passData.name || 'Citizen Beneficiary', 32, 60);
+
+    // 4. Category
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.fillText((passData.category || 'PHH') + ' Holder', 32, 86);
+
+    // 5. White Rounded Box for QR Code
+    const qrBoxSize = 200;
+    const qrBoxX = (width - qrBoxSize) / 2;
+    const qrBoxY = 114;
+
+    ctx.fillStyle = '#ffffff';
+    drawRoundedRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 16);
+    ctx.fill();
+
+    // 6. Draw QR Code
+    const qrContainer = document.getElementById(qrContainerId);
+    if (qrContainer) {
+      const qrCanvas = qrContainer.querySelector('canvas');
+      const qrImg = qrContainer.querySelector('img');
+      const qrPad = 16;
+      const targetSize = qrBoxSize - (qrPad * 2);
+      let drewQr = false;
+      if (qrCanvas) {
+        try {
+          ctx.drawImage(qrCanvas, qrBoxX + qrPad, qrBoxY + qrPad, targetSize, targetSize);
+          drewQr = true;
+        } catch (_) {}
+      }
+      if (!drewQr && qrImg && qrImg.src) {
+        try {
+          ctx.drawImage(qrImg, qrBoxX + qrPad, qrBoxY + qrPad, targetSize, targetSize);
+          drewQr = true;
+        } catch (_) {}
+      }
+    }
+
+    // 7. Details Table
+    const startY = 356;
+    const rowHeight = 40;
+    const leftX = 32;
+    const rightX = width - 32;
+
+    const rows = [
+      { label: 'Card Number', value: passData.rationCard || '---' },
+      { label: 'Family Members', value: (passData.familyMembers || '3') + ' Members' },
+      { label: 'Status', value: passData.status || 'VERIFIED', isStatus: true }
+    ];
+
+    if (passData.slot) {
+      rows.push({ label: 'Booked Slot', value: passData.slot });
+    }
+
+    rows.forEach((r, idx) => {
+      const y = startY + (idx * rowHeight);
+
+      // Divider line
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(leftX, y + 12);
+      ctx.lineTo(rightX, y + 12);
+      ctx.stroke();
+
+      // Label
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.font = '14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(r.label, leftX, y);
+
+      // Value
+      if (r.isStatus) {
+        ctx.fillStyle = '#4ade80';
+        ctx.font = 'bold 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      } else {
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      }
+      ctx.textAlign = 'right';
+      ctx.fillText(r.value, rightX, y);
+    });
+
+    ctx.restore();
+
+    // Trigger download
+    const link = document.createElement('a');
+    link.download = `Digital_Pass_${passData.rationCard || 'ration'}.png`;
+    link.href = canvas.toDataURL('image/png');
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    // Provide friendly confirmation toast
+    const toast = document.createElement('div');
+    toast.style.position = 'fixed';
+    toast.style.bottom = '24px';
+    toast.style.left = '50%';
+    toast.style.transform = 'translateX(-50%)';
+    toast.style.background = '#10b981';
+    toast.style.color = '#ffffff';
+    toast.style.padding = '12px 24px';
+    toast.style.borderRadius = '30px';
+    toast.style.fontWeight = '700';
+    toast.style.fontSize = '0.95rem';
+    toast.style.boxShadow = '0 10px 20px rgba(0,0,0,0.3)';
+    toast.style.zIndex = '1000000';
+    toast.style.display = 'flex';
+    toast.style.alignItems = 'center';
+    toast.style.gap = '8px';
+    toast.innerHTML = `<span>✅ Digital Pass downloaded to your gallery!</span>`;
+    document.body.appendChild(toast);
+    setTimeout(() => {
+      if (toast && toast.parentNode) toast.parentNode.removeChild(toast);
+    }, 3500);
+
+    return true;
+  } catch (err) {
+    console.error('Error in downloadDigitalPassCard:', err);
+    window.print();
+    return false;
+  }
+};
+
+window.showDigitalPassModal = function (booking, user) {
+  if (!booking) return;
+  user = user || JSON.parse(localStorage.getItem('user')) || {};
+  const rationCard = booking.rationCard || user.rationCard || '100293847561';
+  const userData = JSON.parse(localStorage.getItem('userData_' + rationCard)) || {};
+
+  const passName = userData.name || user.name || booking.customerName || 'Ganesh Bobbala';
+  const rawCat = (userData.category || booking.predictedCardType || user.category || 'PHH').replace(/\s*Holder/i, '').trim();
+  const passCategory = rawCat || 'PHH';
+  const passCardNum = rationCard;
+  const passFamily = userData.family_members || (userData.family ? userData.family.length : (booking.family_members || 3));
+  const passSlot = booking.date && booking.time ? `${booking.date} (${booking.time})` : '';
+
+  const passData = {
+    name: passName,
+    category: passCategory,
+    rationCard: passCardNum,
+    familyMembers: passFamily,
+    slot: passSlot,
+    bookingId: booking.id,
+    status: 'VERIFIED'
+  };
+
+  // Sanitize helper to avoid multibyte Unicode / en-dash / emoji overflow in QR generator
+  const sanitizeForQR = (s) => String(s || '').replace(/[\u2010-\u2015]/g, '-').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[^\x20-\x7E]/g, '').trim();
+
+  const cleanId = sanitizeForQR(booking.id || passCardNum);
+  const cleanCard = sanitizeForQR(passCardNum);
+  const cleanName = sanitizeForQR(passName);
+  const cleanCategory = sanitizeForQR(passCategory);
+
+  // Concise payload for QR Code (guarantees fitting in QR code version capacity without overflow)
+  const qrPayload = JSON.stringify({
+    id: cleanId,
+    card: cleanCard,
+    name: cleanName,
+    cat: cleanCategory
+  });
+
+  // Remove any existing overlay
+  const existingModal = document.getElementById('digital-pass-overlay');
+  if (existingModal) existingModal.remove();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'digital-pass-overlay';
+  overlay.style.position = 'fixed';
+  overlay.style.top = '0';
+  overlay.style.left = '0';
+  overlay.style.width = '100vw';
+  overlay.style.height = '100vh';
+  overlay.style.background = '#0b1120';
+  overlay.style.zIndex = '9999999';
+  overlay.style.overflowY = 'auto';
+  overlay.style.display = 'flex';
+  overlay.style.flexDirection = 'column';
+  overlay.style.alignItems = 'center';
+
+  overlay.innerHTML = `
+    <!-- Top Bar with Back Button matching design -->
+    <div style="width: 100%; background: #1e293b; padding: 1rem 2rem; display: flex; justify-content: flex-end; align-items: center; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.3); position: sticky; top: 0; z-index: 100;">
+      <button id="pass-back-btn" class="btn btn-secondary" style="background: #334155; color: white; border: none; padding: 8px 24px; border-radius: 8px; font-weight: 600; cursor: pointer; transition: all 0.2s;">Back</button>
+    </div>
+
+    <!-- Centered Container matching user's design -->
+    <div class="container" style="max-width: 480px; width: 100%; padding: 2rem 1.25rem 3rem 1.25rem; margin: auto;">
+      
+      <!-- Digital Pass Card -->
+      <div id="digital-pass-card" class="wallet-card" style="background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); color: white; border-radius: 1.5rem; padding: 2rem; position: relative; overflow: hidden; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.4); text-align: left;">
+        
+        <!-- Ribbon in top-right -->
+        <div style="position: absolute; top: 16px; right: -34px; background: rgba(255, 255, 255, 0.22); padding: 5px 44px; transform: rotate(45deg); font-size: 0.72rem; font-weight: 800; letter-spacing: 1px; color: white; text-align: center;">DIGITAL PASS</div>
+
+        <h2 id="pass-name" style="margin: 0; font-size: 1.65rem; font-weight: 800; color: white; letter-spacing: -0.5px;">${escapeHtml(passName)}</h2>
+        <p id="pass-category" style="margin: 4px 0 0 0; opacity: 0.88; font-size: 0.95rem; font-weight: 500;">${escapeHtml(passCategory)} Holder</p>
+
+        <!-- QR Code White Rounded Box -->
+        <div class="qr-container" style="background: white; padding: 1rem; border-radius: 1rem; margin: 1.5rem auto; width: 200px; height: 200px; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 15px rgba(0,0,0,0.15);">
+          <div id="pass-qr-code" style="display:flex; justify-content:center; align-items:center; width:100%; height:100%;"></div>
+        </div>
+
+        <!-- Pass Details Table -->
+        <div class="details" style="text-align: left; margin-top: 1.5rem;">
+          <div class="details-row" style="display: flex; justify-content: space-between; margin-bottom: 0.6rem; border-bottom: 1px solid rgba(255, 255, 255, 0.15); padding-bottom: 0.5rem; font-size: 0.95rem;">
+            <span style="opacity: 0.85;">Card Number</span>
+            <strong style="color: white; font-weight: 700; letter-spacing: 0.5px;">${escapeHtml(passCardNum)}</strong>
+          </div>
+          <div class="details-row" style="display: flex; justify-content: space-between; margin-bottom: 0.6rem; border-bottom: 1px solid rgba(255, 255, 255, 0.15); padding-bottom: 0.5rem; font-size: 0.95rem;">
+            <span style="opacity: 0.85;">Family Members</span>
+            <strong style="color: white; font-weight: 700;">${escapeHtml(passFamily)} Members</strong>
+          </div>
+          <div class="details-row" style="display: flex; justify-content: space-between; margin-bottom: 0.6rem; border-bottom: 1px solid rgba(255, 255, 255, 0.15); padding-bottom: 0.5rem; font-size: 0.95rem;">
+            <span style="opacity: 0.85;">Status</span>
+            <strong style="color: #4ade80; font-weight: 800; letter-spacing: 0.5px;">VERIFIED</strong>
+          </div>
+          ${passSlot ? `
+          <div class="details-row" style="display: flex; justify-content: space-between; padding-top: 0.2rem; font-size: 0.92rem; border-bottom: none;">
+            <span style="opacity: 0.85;">Booked Slot</span>
+            <strong style="color: white; font-weight: 700;">${escapeHtml(passSlot)}</strong>
+          </div>` : ''}
+        </div>
+      </div>
+
+      <!-- Action Controls below card -->
+      <div style="margin-top: 1.8rem; text-align: center;">
+        <button id="btn-download-pass" class="btn" style="width: 100%; margin-bottom: 1rem; background: #4f46e5; color: white; padding: 14px; font-size: 1.05rem; font-weight: 700; border-radius: 12px; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 15px rgba(79, 70, 229, 0.4); transition: transform 0.2s;">
+          🖨️ Download/Print Pass
+        </button>
+        <p style="font-size: 0.82rem; color: #94a3b8; line-height: 1.5; margin: 0 0 1.5rem 0;">
+          💡 Add this page to your home screen to use it as an <strong>Offline Pass</strong> at the shop.
+        </p>
+        <button id="btn-close-pass-modal" class="btn btn-secondary" style="width: 100%; padding: 12px; border-radius: 10px; background: #1e293b; color: #cbd5e1; border: 1px solid #334155; font-weight: 600; cursor: pointer;">
+          Back to Dashboard
+        </button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+
+  // Generate QR Code inside pass with multi-tier failover
+  const qrContainer = document.getElementById('pass-qr-code');
+  let qrRendered = false;
+
+  if (typeof QRCode !== 'undefined' && qrContainer) {
+    try {
+      qrContainer.innerHTML = '';
+      new QRCode(qrContainer, {
+        text: qrPayload,
+        width: 160,
+        height: 160,
+        colorDark: '#000000',
+        colorLight: '#ffffff',
+        correctLevel: QRCode.CorrectLevel.M
+      });
+      qrRendered = true;
+    } catch (err1) {
+      console.warn('QRCode Tier 1 overflow, trying compact ID fallback:', err1);
+      try {
+        qrContainer.innerHTML = '';
+        new QRCode(qrContainer, {
+          text: String(cleanId || cleanCard),
+          width: 160,
+          height: 160,
+          colorDark: '#000000',
+          colorLight: '#ffffff',
+          correctLevel: QRCode.CorrectLevel.L
+        });
+        qrRendered = true;
+      } catch (err2) {
+        console.warn('QRCode Tier 2 failed:', err2);
+      }
+    }
+  }
+
+  // Tier 3: If client-side QRCode library is missing or failed, render online QR image
+  if (!qrRendered && qrContainer) {
+    qrContainer.innerHTML = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(qrPayload)}" style="width:160px; height:160px; display:block; margin:auto;" alt="QR Code">`;
+  }
+
+  // Handle Back / Close buttons
+  const closePass = () => {
+    overlay.remove();
+    if (window.location.pathname.includes('booking.html')) {
+      window.location.href = 'dashboard.html';
+    }
+  };
+  document.getElementById('pass-back-btn').addEventListener('click', closePass);
+  document.getElementById('btn-close-pass-modal').addEventListener('click', closePass);
+
+  // Handle Download / Print button
+  document.getElementById('btn-download-pass').addEventListener('click', () => {
+    if (typeof window.downloadDigitalPassCard === 'function') {
+      window.downloadDigitalPassCard('pass-qr-code', passData);
+    } else {
+      window.print();
+    }
+  });
+};
+
+window.showDigitalPassModalForActive = function () {
+  const user = JSON.parse(localStorage.getItem('user'));
+  if (!user) return;
+  const allBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+  const myBookings = allBookings.filter(b => b.rationCard === user.rationCard);
+  const active = myBookings.find(b => b.status === 'booked' || b.status === 'rebooked' || b.status === 'Active') || myBookings[0];
+  if (active) {
+    window.showDigitalPassModal(active, user);
+  } else {
+    alert("No active slot booking found. Please book a slot first.");
+  }
+};
+
+window.showDigitalPassModalById = function (bookingId) {
+  const allBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+  const booking = allBookings.find(b => String(b.id) === String(bookingId));
+  if (booking) {
+    const user = JSON.parse(localStorage.getItem('user'));
+    window.showDigitalPassModal(booking, user);
+  }
+};
+
+window.downloadDigitalPassCardDirectById = function (bookingId) {
+  const allBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+  const booking = allBookings.find(b => String(b.id) === String(bookingId));
+  if (booking) {
+    const user = JSON.parse(localStorage.getItem('user'));
+    window.showDigitalPassModal(booking, user);
+    setTimeout(() => {
+      const btn = document.getElementById('btn-download-pass');
+      if (btn) btn.click();
+    }, 400);
+  }
+};
+
 window.showCustomerReportModal = function () {
   const user = JSON.parse(localStorage.getItem('user'));
   if (!user || user.role !== 'user') return;
@@ -4349,7 +4793,7 @@ window.showCustomerReportModal = function () {
     historyHtml = '<p style="text-align:center; color:#64748b; margin-top: 1rem;">No collection history found.</p>';
   } else {
     myCollections.forEach(b => {
-      const selectedItems = b.selectedItems || ['rice', 'wheat', 'sugar', 'oil', 'dal', 'salt', 'soap'];
+      const selectedItems = getBookingItemsList(b, ['rice', 'wheat', 'sugar', 'oil', 'dal', 'salt', 'soap']);
 
       let itemsList = [];
       if (selectedItems.includes('rice')) itemsList.push(`🍚 Rice (${members * 5}kg)`);
@@ -4367,9 +4811,9 @@ window.showCustomerReportModal = function () {
 
       historyHtml += `
         <div style="background:#f8fafc; padding:15px; border-radius:12px; margin-bottom:15px; border-left:4px solid #3b82f6; text-align:left;">
-          <h4 style="margin:0 0 5px 0; color:#1e293b;">${monthYear}</h4>
-          <p style="margin:0 0 5px 0; font-size:0.95rem;"><strong>📅 Date:</strong> ${b.date} | <strong>⏰ Time:</strong> ${b.time}</p>
-          <p style="margin:0; font-size:0.9rem; color:#475569;"><strong>🛒 Items:</strong> ${itemsStr}</p>
+          <h4 style="margin:0 0 5px 0; color:#1e293b;">${escapeHtml(monthYear)}</h4>
+          <p style="margin:0 0 5px 0; font-size:0.95rem;"><strong>📅 Date:</strong> ${escapeHtml(b.date)} | <strong>⏰ Time:</strong> ${escapeHtml(b.time)}</p>
+          <p style="margin:0; font-size:0.9rem; color:#475569;"><strong>🛒 Items:</strong> ${escapeHtml(itemsStr)}</p>
         </div>
       `;
     });
@@ -4530,11 +4974,10 @@ window.startSpotBiometricScan = function () {
 window.submitSpotRegistration = async function () {
   const rationCard = document.getElementById('spot-ration-card').value.trim();
   const now = new Date();
-  const dateStr = now.toISOString().split('T')[0];
+  const dateStr = getLocalISODate(now);
   const timeStr = now.getHours() + ":" + String(now.getMinutes()).padStart(2, '0');
 
   // Booking data
-  const bookingId = Math.floor(Math.random() * 900000) + 100000;
   const selectedItems = Array.from(document.querySelectorAll('input[name="spot-items"]:checked')).map(el => el.value);
 
   if (selectedItems.length === 0) {
@@ -4542,8 +4985,12 @@ window.submitSpotRegistration = async function () {
     return;
   }
 
+  if (!/^\d{12}$/.test(rationCard)) {
+    alert("Please enter a valid 12-digit Ration Card number.");
+    return;
+  }
+
   const newBooking = {
-    id: bookingId,
     customerName: "Spot Registration (Elderly)",
     phone: "0000000000",
     rationCard: rationCard,
@@ -4552,27 +4999,31 @@ window.submitSpotRegistration = async function () {
     status: "booked",
     isPriority: true,
     family_members: 4,
-    selectedItems: selectedItems,
-    hash: 'spot_' + Date.now()
+    selectedItems: selectedItems
   };
 
   try {
-    const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-    bookings.push(newBooking);
-    localStorage.setItem('bookings', JSON.stringify(bookings));
-
-    if (socket && socket.connected) {
-      fetch(`${BACKEND_URL}/api/bookings`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...newBooking, age: 70, district: 'Spot Registered' })
-      }).catch(e => console.log("Failed to sync spot registration to cloud:", e));
+    const res = await apiFetch('/api/bookings', {
+      method: 'POST',
+      body: JSON.stringify({ ...newBooking, age: 70, district: 'Spot Registered' })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      alert(data.error || "Spot registration failed on server.");
+      return;
     }
 
-    alert("✅ Spot Registration Successful!\nToken #" + (bookingId % 50 + 10) + " issued for Priority Collection.");
+    const saved = { ...newBooking, ...data };
+    const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+    if (!bookings.some(b => String(b.id) === String(saved.id))) {
+      bookings.push(saved);
+    }
+    localStorage.setItem('bookings', JSON.stringify(bookings));
+
+    alert("✅ Spot Registration Successful!\nToken #" + (saved.id % 50 + 10) + " issued for Priority Collection.");
     window.closeSpotRegistrationModal();
     window.renderAdminDashboard();
-    location.reload();
+    if (typeof initCharts === 'function') initCharts();
   } catch (e) {
     console.error(e);
     alert("Error during spot registration.");

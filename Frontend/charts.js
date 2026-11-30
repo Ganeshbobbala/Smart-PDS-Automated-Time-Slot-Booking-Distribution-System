@@ -11,7 +11,8 @@ function normSlot(str) {
 
 function initCharts(targetDate) {
   const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-  const todayStr = new Date().toISOString().split('T')[0];
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const chosenDate = targetDate || todayStr;
 
   // --- 1. Real-Time Stock Consumption & Available Balances ---
@@ -28,14 +29,21 @@ function initCharts(targetDate) {
     const distributed = { rice: 0, wheat: 0, sugar: 0, oil: 0, dal: 0, salt: 0, soap: 0 };
     bookings.filter(b => b.status === 'collected').forEach(b => {
       const uData = JSON.parse(localStorage.getItem('userData_' + (b.rationCard || '1234567890'))) || {};
-      const members = uData.family_members || (uData.family ? uData.family.length : 4);
-      const sel = b.selectedItems || ['rice', 'wheat', 'sugar', 'oil', 'dal', 'salt', 'soap'];
+      const members = uData.family_members || (uData.family ? uData.family.length : (b.family_members || 4));
+      let sel = b.selectedItems;
+      if (!Array.isArray(sel) || sel.length === 0) {
+        if (typeof b.items_taken === 'string' && b.items_taken.trim() && b.items_taken.trim().toLowerCase() !== 'none') {
+          sel = b.items_taken.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+        } else {
+          sel = ['rice', 'wheat', 'sugar', 'oil', 'dal', 'salt', 'soap'];
+        }
+      }
       if (sel.includes('rice')) distributed.rice += members * 5;
       if (sel.includes('wheat')) distributed.wheat += members * 1;
       if (sel.includes('sugar')) distributed.sugar += members * 0.5;
       if (sel.includes('oil')) distributed.oil += 1;
-      if (sel.includes('dal')) distributed.dal += members * 1;
-      if (sel.includes('salt')) distributed.salt += members * 1;
+      if (sel.includes('dal')) distributed.dal += 1;
+      if (sel.includes('salt')) distributed.salt += 1;
       if (sel.includes('soap')) distributed.soap += 2;
     });
 

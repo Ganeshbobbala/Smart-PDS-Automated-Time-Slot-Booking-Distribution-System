@@ -131,35 +131,42 @@
   </div>
 
   <script>
-    if (localStorage.getItem('govLoggedIn') === 'true') {
+    const BACKEND_URL = window.location.protocol === 'file:' ? 'http://localhost:5000' : window.location.origin;
+
+    if (localStorage.getItem('govLoggedIn') === 'true' && localStorage.getItem('govToken')) {
       window.location.href = 'gov.html';
     }
 
-    document.getElementById('gov-login-form').addEventListener('submit', function(e) {
+    document.getElementById('gov-login-form').addEventListener('submit', async function(e) {
       e.preventDefault();
       const email = document.getElementById('gov-email').value.trim().toLowerCase();
-      const pass = document.getElementById('gov-password').value;
+      const password = document.getElementById('gov-password').value;
       const errorMsg = document.getElementById('error-msg');
-      
-      // Default Secure Government Credentials
-      const defaultEmail = 'admin@gov.in';
-      const defaultPass = 'gov123';
+      errorMsg.style.display = 'none';
 
-      let govUsers = JSON.parse(localStorage.getItem('govUsers') || '[]');
-      const registeredUser = govUsers.find(u => u.email.trim().toLowerCase() === email && u.password === pass);
-
-      if ((email === defaultEmail && pass === defaultPass) || registeredUser) {
-        // Authenticated successfully
-        localStorage.setItem('govLoggedIn', 'true');
-        window.location.href = 'gov.html';
-      } else {
-        // Auth failed
-        errorMsg.style.display = 'block';
-        // Add shake animation
-        const card = document.querySelector('.login-card');
-        card.style.animation = 'shake 0.4s';
-        setTimeout(() => card.style.animation = '', 400);
+      try {
+        const res = await fetch(`${BACKEND_URL}/api/auth/gov/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.token) {
+          localStorage.setItem('govToken', data.token);
+          localStorage.setItem('govUser', JSON.stringify(data.user || { email, role: 'gov' }));
+          localStorage.setItem('govLoggedIn', 'true');
+          window.location.href = 'gov.html';
+          return;
+        }
+        errorMsg.textContent = data.error || 'Invalid email or password.';
+      } catch (err) {
+        errorMsg.textContent = 'Unable to reach authentication server.';
       }
+
+      errorMsg.style.display = 'block';
+      const card = document.querySelector('.login-card');
+      card.style.animation = 'shake 0.4s';
+      setTimeout(() => card.style.animation = '', 400);
     });
   </script>
   <style>
