@@ -1018,7 +1018,7 @@ describe('Real-Time QR Scan, Customer Details Verification & Broadcast Flow', ()
             }, userToken);
             assert.equal(forbiddenRes.status, 403);
 
-            // 3. Admin scans downloaded Digital Pass QR payload -> sees full customer & booking details
+            // 3. Admin scans downloaded Digital Pass QR payload -> shows full customer & booking details awaiting admin verification
             const downloadedQrJson = JSON.stringify({
                 id: String(createdBooking.id),
                 card: '231234567890',
@@ -1029,7 +1029,8 @@ describe('Real-Time QR Scan, Customer Details Verification & Broadcast Flow', ()
                 code: downloadedQrJson
             }, adminToken);
             assert.equal(verifyPassRes.status, 200);
-            assert.equal(verifyPassRes.data.verified, true);
+            assert.equal(verifyPassRes.data.verified, false);
+            assert.equal(verifyPassRes.data.awaitingAdminVerification, true);
             assert.equal(verifyPassRes.data.hashAuthentic, true);
             assert.equal(verifyPassRes.data.canDistribute, true);
             assert.equal(String(verifyPassRes.data.booking.id), String(createdBooking.id));
@@ -1049,16 +1050,43 @@ describe('Real-Time QR Scan, Customer Details Verification & Broadcast Flow', ()
                 code: walletQrJson
             }, adminToken);
             assert.equal(verifyWalletRes.status, 200);
+            assert.equal(verifyWalletRes.data.awaitingAdminVerification, true);
             assert.equal(verifyWalletRes.data.canDistribute, true);
             assert.equal(String(verifyWalletRes.data.booking.id), String(createdBooking.id));
 
-            // 5. Unknown QR code returns 404 cleanly
+            // 5. Tampered QR hash is rejected cleanly (403)
+            const tamperedRes = await requestJson(port, 'POST', '/api/admin/verify-qr', {
+                id: String(createdBooking.id),
+                hash: '0000000000tampered0000000000'
+            }, adminToken);
+            assert.equal(tamperedRes.status, 403);
+            assert.equal(tamperedRes.data.rejectedReason, 'tampered');
+
+            // 6. Expired past-date booking QR is rejected (409) and synced as expired in real time
+            const expBookingRes = await requestJson(port, 'POST', '/api/bookings', {
+                customerName: 'Srinu',
+                phone: '9988776600',
+                rationCard: '214785236985',
+                date: '2025-01-01',
+                time: '9–10 AM',
+                family_members: 5,
+                selectedItems: ['rice']
+            }, adminToken);
+            assert.equal(expBookingRes.status, 201);
+            const expiredScanRes = await requestJson(port, 'POST', '/api/admin/verify-qr', {
+                id: String(expBookingRes.data.id)
+            }, adminToken);
+            assert.equal(expiredScanRes.status, 409);
+            assert.equal(expiredScanRes.data.rejected, true);
+            assert.equal(expiredScanRes.data.rejectedReason, 'expired');
+
+            // 7. Unknown QR code returns 404 cleanly
             const missingRes = await requestJson(port, 'POST', '/api/admin/verify-qr', {
                 code: '999999999999'
             }, adminToken);
             assert.equal(missingRes.status, 404);
 
-            // 6. Admin confirms distribution -> Customer & Admin receive real-time status & stock updates
+            // 8. Admin explicitly verifies customer & confirms distribution -> Customer & Admin receive real-time status & stock updates
             const releaseRes = await requestJson(port, 'POST', '/api/update-status', {
                 id: createdBooking.id,
                 status: 'collected',
@@ -1083,15 +1111,20 @@ describe('Real-Time QR Scan, Customer Details Verification & Broadcast Flow', ()
             assert.equal(adminStockEvent.rice, 80);
             assert.equal(adminStockEvent.oil, 9);
 
-            // 7. Scanning same QR again shows ALREADY COLLECTED and blocks duplicate release
-            const rescanRes = await requestJson(port, 'POST', '/api/admin/verify-qr', {
+            // 9. Duplicate scan of the same Booking QR (or Wallet QR with no active slot left) is strictly rejected (409)
+            const duplicateScanRes = await requestJson(port, 'POST', '/api/admin/verify-qr', {
                 code: downloadedQrJson
             }, adminToken);
-            assert.equal(rescanRes.status, 200);
-            assert.equal(rescanRes.data.verified, true);
-            assert.equal(rescanRes.data.canDistribute, false);
-            assert.match(rescanRes.data.statusReason, /COLLECTED/i);
-            assert.equal(rescanRes.data.customer.name, 'Ganesh');
+            assert.equal(duplicateScanRes.status, 409);
+            assert.equal(duplicateScanRes.data.rejected, true);
+            assert.equal(duplicateScanRes.data.rejectedReason, 'duplicate');
+            assert.match(duplicateScanRes.data.error, /Duplicate QR Code rejected/i);
+
+            const dupWalletRes = await requestJson(port, 'POST', '/api/admin/verify-qr', {
+                code: walletQrJson
+            }, adminToken);
+            assert.equal(dupWalletRes.status, 409);
+            assert.equal(dupWalletRes.data.rejectedReason, 'duplicate');
         } finally {
             customerSocket.ws.close();
             adminSocket.ws.close();

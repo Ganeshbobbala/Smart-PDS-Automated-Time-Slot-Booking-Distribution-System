@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ration-v13';
+const CACHE_NAME = 'ration-v14';
 const ASSETS = [
     './',
     './index.html',

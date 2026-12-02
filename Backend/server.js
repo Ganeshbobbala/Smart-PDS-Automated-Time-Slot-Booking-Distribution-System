@@ -54,6 +54,27 @@ function getLocalISODate(d = new Date()) {
     return `${year}-${month}-${day}`;
 }
 
+function getShopLocalDate() {
+    try {
+        return new Intl.DateTimeFormat('en-CA', {
+            timeZone: process.env.SHOP_TIMEZONE || 'Asia/Kolkata'
+        }).format(new Date());
+    } catch (_) {
+        return getLocalISODate();
+    }
+}
+
+function isBookingExpiredRecord(booking) {
+    if (!booking) return false;
+    const status = String(booking.status || '').toLowerCase();
+    if (status === 'expired') return true;
+    if (!ACTIVE_BOOKING_STATUSES.includes(status)) return false;
+    if (booking.date && /^\d{4}-\d{2}-\d{2}$/.test(String(booking.date).trim())) {
+        return String(booking.date).trim() < getShopLocalDate();
+    }
+    return false;
+}
+
 function isValidISODate(dateStr) {
     if (typeof dateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
     const [y, m, d] = dateStr.split('-').map(Number);
@@ -917,17 +938,89 @@ function createApp(options = {}) {
                 booking && booking.hash && expectedHash === booking.hash && (!providedHash || providedHash === booking.hash)
             );
 
-            const bookingStatus = booking ? String(booking.status || 'booked').toLowerCase() : null;
-            const canDistribute = Boolean(booking && ACTIVE_BOOKING_STATUSES.includes(bookingStatus));
-            const statusReason = !booking
-                ? 'Customer verified, but no active slot booking exists for distribution.'
-                : (!canDistribute ? `Booking is already marked as ${String(booking.status).toUpperCase()}.` : null);
+            // Auto-expire past-date active bookings in real time across portals
+            if (booking && isBookingExpiredRecord(booking) && String(booking.status || '').toLowerCase() !== 'expired') {
+                try {
+                    const { data: expiredRow, error: expErr } = await supabase
+                        .from('Booking')
+                        .update({ status: 'expired' })
+                        .eq('id', booking.id)
+                        .select()
+                        .single();
+                    if (!expErr && expiredRow) {
+                        booking = expiredRow;
+                        emitBookingEvent('status-changed', expiredRow);
+                    } else {
+                        booking = { ...booking, status: 'expired' };
+                    }
+                } catch (_) {
+                    booking = { ...booking, status: 'expired' };
+                }
+            }
+
+            if (!booking) {
+                return res.status(409).json({
+                    verified: false,
+                    rejected: true,
+                    rejectedReason: 'no_active_booking',
+                    error: 'No active slot booking found for this QR code. Only active bookings can be scanned.',
+                    booking: null,
+                    customer: mergedProfile
+                });
+            }
+
+            const bookingStatus = String(booking.status || 'booked').toLowerCase();
+
+            if (bookingStatus === 'expired' || isBookingExpiredRecord(booking)) {
+                return res.status(409).json({
+                    verified: false,
+                    rejected: true,
+                    rejectedReason: 'expired',
+                    error: `Expired QR Code rejected: Slot date ${booking.date || 'N/A'} has expired. Active QR codes only.`,
+                    booking,
+                    customer: mergedProfile
+                });
+            }
+
+            if (bookingStatus === 'collected') {
+                return res.status(409).json({
+                    verified: false,
+                    rejected: true,
+                    rejectedReason: 'duplicate',
+                    error: `Duplicate QR Code rejected: Booking #${booking.id} was already collected.`,
+                    booking,
+                    customer: mergedProfile
+                });
+            }
+
+            if (bookingStatus === 'cancelled' || !ACTIVE_BOOKING_STATUSES.includes(bookingStatus)) {
+                return res.status(409).json({
+                    verified: false,
+                    rejected: true,
+                    rejectedReason: bookingStatus || 'inactive',
+                    error: `Inactive QR Code rejected: Booking #${booking.id} status is ${String(booking.status || 'inactive').toUpperCase()}.`,
+                    booking,
+                    customer: mergedProfile
+                });
+            }
+
+            if (booking.hash && !hashAuthentic) {
+                return res.status(403).json({
+                    verified: false,
+                    rejected: true,
+                    rejectedReason: 'tampered',
+                    error: 'Security check failed: QR code signature mismatch.',
+                    booking: null,
+                    customer: null
+                });
+            }
 
             return res.status(200).json({
-                verified: true,
+                verified: false,
+                awaitingAdminVerification: true,
                 hashAuthentic,
-                canDistribute,
-                statusReason,
+                canDistribute: true,
+                statusReason: null,
                 booking,
                 customer: mergedProfile
             });

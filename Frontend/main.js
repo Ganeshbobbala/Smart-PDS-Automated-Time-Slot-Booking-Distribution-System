@@ -373,6 +373,26 @@ function initSocket() {
         localStorage.setItem('bookings', JSON.stringify(bookings));
       }
 
+      // Live update open Scanned Customer Verification modal in real time if another Admin changed its status
+      if (window.activeScannedVerificationBookingId && String(window.activeScannedVerificationBookingId) === String(updatedBooking.id)) {
+        const nextSt = String(updatedBooking.status || '').toLowerCase();
+        if (!isActiveBookingStatus(nextSt)) {
+          const modalBanner = document.getElementById('scanned-customer-modal-status');
+          const confirmBtn = document.getElementById('btn-confirm-scanned-release');
+          if (modalBanner) {
+            modalBanner.style.background = '#fef2f2';
+            modalBanner.style.border = '1px solid #fca5a5';
+            modalBanner.style.color = '#b91c1c';
+            modalBanner.innerHTML = `<span>🚫 Real-Time Update: Booking #${escapeHtml(updatedBooking.id)} is now ${escapeHtml(nextSt.toUpperCase())}. Duplicate distribution blocked.</span>`;
+          }
+          if (confirmBtn) {
+            confirmBtn.disabled = true;
+            confirmBtn.style.opacity = '0.5';
+            confirmBtn.textContent = `Blocked (${nextSt.toUpperCase()})`;
+          }
+        }
+      }
+
       // Live update open Digital Pass modal if viewing this booking
       const openPassOverlay = document.getElementById('digital-pass-overlay');
       if (openPassOverlay && String(openPassOverlay.dataset.bookingId || '') === String(updatedBooking.id)) {
@@ -814,6 +834,7 @@ function updateOfflineStatus(online) {
 
 let html5QrcodeScanner = null;
 let qrScanInProgress = false;
+let lastRejectedQrScan = { code: '', at: 0 };
 
 function setScannerStatus(message, isError = false) {
   const statusEl = document.getElementById('qr-scan-status');
@@ -995,12 +1016,12 @@ window.showScannedCustomerVerificationModal = function (verification) {
   ).join('');
 
   const statusBannerHtml = canDistribute
-    ? `<div style="background:#ecfdf5; border:1px solid #6ee7b7; color:#065f46; padding:10px 14px; border-radius:10px; margin-bottom:14px; font-weight:700; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-         <span>✅ QR Verified — Active Booking Ready</span>
-         <span style="font-size:0.78rem; padding:3px 9px; border-radius:999px; background:${hashAuthentic ? '#10b981' : '#f59e0b'}; color:white;">${hashAuthentic ? '🛡️ Server Hash Authentic' : '⚠️ Offline Cache'}</span>
+    ? `<div id="scanned-customer-modal-status" style="background:#eff6ff; border:1px solid #93c5fd; color:#1e3a8a; padding:10px 14px; border-radius:10px; margin-bottom:14px; font-weight:700; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+         <span>⏳ Active QR Scanned — Pending Admin Verification</span>
+         <span style="font-size:0.78rem; padding:3px 9px; border-radius:999px; background:${hashAuthentic ? '#2563eb' : '#d97706'}; color:white;">${hashAuthentic ? '🔐 Active Signature Valid' : '⚠️ Local Cache'}</span>
        </div>`
-    : `<div style="background:#fffbeb; border:1px solid #fcd34d; color:#92400e; padding:10px 14px; border-radius:10px; margin-bottom:14px; font-weight:700;">
-         ⚠️ ${escapeHtml(statusReason || 'Verification Notice')}
+    : `<div id="scanned-customer-modal-status" style="background:#fef2f2; border:1px solid #fca5a5; color:#b91c1c; padding:10px 14px; border-radius:10px; margin-bottom:14px; font-weight:700;">
+         🚫 ${escapeHtml(statusReason || 'Inactive booking cannot be verified.')}
        </div>`;
 
   const actionHtml = canDistribute && booking
@@ -1011,7 +1032,7 @@ window.showScannedCustomerVerificationModal = function (verification) {
           ${familyOptions}
         </select>
 
-        <div style="font-weight:700; font-size:0.88rem; color:#1e293b; margin-bottom:8px;">🛒 Items to Distribute</div>
+        <div style="font-weight:700; font-size:0.88rem; color:#1e293b; margin-bottom:8px;">🛒 Review Items to Distribute</div>
         <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:8px;">
           <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="rice" ${selectedItems.includes('rice') ? 'checked' : ''}> 🍚 Rice (${escapeHtml(quota.rice)}kg)</label>
           <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="wheat" ${selectedItems.includes('wheat') ? 'checked' : ''}> 🌾 Wheat (${escapeHtml(quota.wheat)}kg)</label>
@@ -1022,14 +1043,14 @@ window.showScannedCustomerVerificationModal = function (verification) {
           <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="soap" ${selectedItems.includes('soap') ? 'checked' : ''}> 🧼 Soap (2pcs)</label>
         </div>
       </div>
-      <button id="btn-confirm-scanned-release" class="btn" style="width:100%; height:3rem; margin-top:14px; background:#10b981; color:white; font-weight:700; border:none;">✅ Confirm &amp; Release Ration (Real-Time)</button>
-      <button class="btn btn-secondary" style="width:100%; margin-top:8px; background:#64748b; border:none; color:white;" onclick="window.closeModal()">Close</button>
+      <button id="btn-confirm-scanned-release" class="btn" style="width:100%; height:3rem; margin-top:14px; background:#10b981; color:white; font-weight:700; border:none;">✅ Verify Customer &amp; Distribute Ration</button>
+      <button class="btn btn-secondary" style="width:100%; margin-top:8px; background:#64748b; border:none; color:white;" onclick="window.closeModal()">✖ Cancel / Close</button>
     `
     : `<button class="btn btn-secondary" style="width:100%; margin-top:16px; background:#64748b; border:none; color:white;" onclick="window.closeModal()">Close</button>`;
 
   const html = `
     <div style="text-align:left; max-height:80vh; overflow-y:auto;">
-      <h2 style="margin-bottom:12px; color:#1e293b; text-align:center;">🪪 Verified Customer Details</h2>
+      <h2 style="margin-bottom:12px; color:#1e293b; text-align:center;">📋 Customer Details — Admin Verification</h2>
       ${statusBannerHtml}
 
       <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:14px; color:#1e293b;">
@@ -1054,6 +1075,8 @@ window.showScannedCustomerVerificationModal = function (verification) {
       ${actionHtml}
     </div>
   `;
+
+  window.activeScannedVerificationBookingId = booking && booking.id ? String(booking.id) : null;
 
   if (typeof window.customShowModal === 'function') {
     window.customShowModal(html);
@@ -1084,20 +1107,27 @@ window.showScannedCustomerVerificationModal = function (verification) {
 };
 
 async function onScanSuccess(decodedText, decodedResult) {
+  let raw = String(decodedText || '').trim().replace(/^#/, '');
+  if (!raw) return;
+
+  // Throttle repeated camera frames for an already rejected expired/duplicate QR code
+  const nowTs = Date.now();
+  if (lastRejectedQrScan.code === raw && (nowTs - lastRejectedQrScan.at) < 3000) {
+    return;
+  }
+
   if (qrScanInProgress) return;
   qrScanInProgress = true;
   try {
-    let raw = String(decodedText || '').trim().replace(/^#/, '');
-    if (!raw) return;
-
     let parsedData = null;
     try {
       parsedData = JSON.parse(raw);
     } catch (_) {}
 
-    setScannerStatus('⏳ Verifying QR & loading customer details in real time...');
+    setScannerStatus('⏳ Checking active booking status & customer details...');
 
     let verification = null;
+    let serverResponded = false;
     try {
       const res = await apiFetch('/api/admin/verify-qr', {
         method: 'POST',
@@ -1107,41 +1137,74 @@ async function onScanSuccess(decodedText, decodedResult) {
         })
       });
       const body = await res.json().catch(() => ({}));
-      if (res.ok && body.verified) {
+      serverResponded = true;
+
+      if (body.booking && body.booking.id) {
+        const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+        const idx = bookings.findIndex(b => String(b.id) === String(body.booking.id));
+        if (idx !== -1) bookings[idx] = { ...bookings[idx], ...body.booking };
+        else bookings.unshift(body.booking);
+        localStorage.setItem('bookings', JSON.stringify(bookings));
+        if (typeof window.renderAdminDashboard === 'function') window.renderAdminDashboard();
+      }
+
+      if (res.ok && body.canDistribute && body.booking) {
         verification = body;
-      } else if (res.status === 404) {
-        setScannerStatus('❌ ' + (body.error || 'Booking / Customer not found.'), true);
-        alert('❌ ' + (body.error || 'Invalid Booking ID or Ration Card. Please check and try again.'));
+      } else {
+        lastRejectedQrScan = { code: raw, at: Date.now() };
+        const rejectMsg = body.error || 'Only active QR codes can be scanned. Expired or duplicate codes are blocked.';
+        setScannerStatus(`🚫 ${rejectMsg}`, true);
+        const manualEl = document.getElementById('manual-booking-id');
+        if (manualEl) manualEl.value = '';
         return;
       }
     } catch (netErr) {
+      if (serverResponded) throw netErr;
       console.warn('Live QR verification unreachable, falling back to local cache:', netErr);
     }
 
-    // Fallback to local bookings cache only if server verification couldn't be reached
+    // Fallback to local bookings cache strictly if server verification could not be reached
     if (!verification) {
       const code = parsedData
         ? String(parsedData.id || parsedData.bookingId || parsedData.card || parsedData.rationCard || '').trim()
         : raw;
       const cardCode = parsedData ? String(parsedData.card || parsedData.rationCard || '').trim() : (/^\d{12}$/.test(raw) ? raw : '');
-      const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+      const bookings = refreshExpiredBookings();
       let match = bookings.find(b => b && String(b.id) === code);
       if (!match && (cardCode || code)) {
         const matchesCard = (b) => b && (String(b.rationCard) === (cardCode || code));
         match = bookings.find(b => matchesCard(b) && isActiveBookingStatus(b.status)) || bookings.find(matchesCard);
       }
       if (!match) {
-        setScannerStatus('❌ Invalid Booking ID or Ration Card not found locally.', true);
-        alert('❌ Error: Invalid Booking ID. Please check the number and try again.');
+        lastRejectedQrScan = { code: raw, at: Date.now() };
+        setScannerStatus('❌ Invalid Booking ID or Ration Card not found.', true);
+        return;
+      }
+      const matchStatus = String(match.status || 'booked').toLowerCase();
+      const todayIso = getLocalISODate();
+      if (matchStatus === 'expired' || (match.date && match.date < todayIso)) {
+        lastRejectedQrScan = { code: raw, at: Date.now() };
+        setScannerStatus(`⏰ Expired QR Code rejected: Slot date ${match.date || ''} has expired. Active QR codes only.`, true);
+        return;
+      }
+      if (matchStatus === 'collected') {
+        lastRejectedQrScan = { code: raw, at: Date.now() };
+        setScannerStatus(`🚫 Duplicate QR Code rejected: Booking #${match.id} was already collected.`, true);
+        return;
+      }
+      if (!isActiveBookingStatus(matchStatus)) {
+        lastRejectedQrScan = { code: raw, at: Date.now() };
+        setScannerStatus(`🚫 Inactive QR Code rejected: Status is ${matchStatus.toUpperCase()}.`, true);
         return;
       }
       const cachedUser = JSON.parse(localStorage.getItem('userData_' + match.rationCard) || 'null') || {};
       const members = cachedUser.family_members || match.family_members || 4;
       verification = {
-        verified: true,
+        verified: false,
+        awaitingAdminVerification: true,
         hashAuthentic: false,
-        canDistribute: isActiveBookingStatus(match.status),
-        statusReason: isActiveBookingStatus(match.status) ? null : `Booking is already marked as ${String(match.status).toUpperCase()}.`,
+        canDistribute: true,
+        statusReason: null,
         booking: match,
         customer: {
           name: cachedUser.name || match.customerName,
@@ -1155,28 +1218,13 @@ async function onScanSuccess(decodedText, decodedResult) {
       };
     }
 
-    // Sync live booking & customer details into local cache immediately so dashboard updates in real time
-    if (verification.booking && verification.booking.id) {
-      const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-      const idx = bookings.findIndex(b => String(b.id) === String(verification.booking.id));
-      if (idx !== -1) {
-        bookings[idx] = { ...bookings[idx], ...verification.booking };
-      } else {
-        bookings.unshift(verification.booking);
-      }
-      localStorage.setItem('bookings', JSON.stringify(bookings));
-      if (typeof window.renderAdminDashboard === 'function') {
-        window.renderAdminDashboard();
-      }
-    }
-
+    lastRejectedQrScan = { code: '', at: 0 };
     window.closeAdminScanner();
     window.showScannedCustomerVerificationModal(verification);
   } catch (error) {
     console.error("Scan processing error:", error);
     document.getElementById('manual-booking-id') && (document.getElementById('manual-booking-id').value = '');
-    setScannerStatus('❌ Error processing QR code.', true);
-    alert("❌ An error occurred while processing the Booking ID.");
+    setScannerStatus('❌ Error verifying QR code. Please try again.', true);
   } finally {
     qrScanInProgress = false;
   }
@@ -3272,6 +3320,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   window.closeModal = function () {
+    window.activeScannedVerificationBookingId = null;
     const modal = document.getElementById('custom-modal');
     if (modal) modal.remove();
   };
