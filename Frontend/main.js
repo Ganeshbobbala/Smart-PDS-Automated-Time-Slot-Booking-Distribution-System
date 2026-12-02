@@ -377,14 +377,22 @@ function initSocket() {
       if (window.activeScannedVerificationBookingId && String(window.activeScannedVerificationBookingId) === String(updatedBooking.id)) {
         const nextSt = String(updatedBooking.status || '').toLowerCase();
         if (!isActiveBookingStatus(nextSt)) {
-          const modalBanner = document.getElementById('scanned-customer-modal-status');
-          const confirmBtn = document.getElementById('btn-confirm-scanned-release');
-          if (modalBanner) {
-            modalBanner.style.background = '#fef2f2';
-            modalBanner.style.border = '1px solid #fca5a5';
-            modalBanner.style.color = '#b91c1c';
-            modalBanner.innerHTML = `<span>🚫 Real-Time Update: Booking #${escapeHtml(updatedBooking.id)} is now ${escapeHtml(nextSt.toUpperCase())}. Duplicate distribution blocked.</span>`;
+          ['scanned-customer-modal-status', 'scanned-step2-banner'].forEach((bannerId) => {
+            const modalBanner = document.getElementById(bannerId);
+            if (modalBanner) {
+              modalBanner.style.background = '#fef2f2';
+              modalBanner.style.border = '1px solid #fca5a5';
+              modalBanner.style.color = '#b91c1c';
+              modalBanner.innerHTML = `<span>🚫 Real-Time Update: Booking #${escapeHtml(updatedBooking.id)} is now ${escapeHtml(nextSt.toUpperCase())}. Duplicate distribution blocked.</span>`;
+            }
+          });
+          const verifyStepBtn = document.getElementById('btn-verify-customer-step');
+          if (verifyStepBtn) {
+            verifyStepBtn.disabled = true;
+            verifyStepBtn.style.opacity = '0.5';
+            verifyStepBtn.textContent = `Blocked (${nextSt.toUpperCase()})`;
           }
+          const confirmBtn = document.getElementById('btn-confirm-scanned-release');
           if (confirmBtn) {
             confirmBtn.disabled = true;
             confirmBtn.style.opacity = '0.5';
@@ -970,6 +978,33 @@ window.scanUploadedQrFile = async function (input) {
   }
 };
 
+window.showModal = function (html) {
+  const existing = document.getElementById('custom-modal');
+  if (existing) existing.remove();
+
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.id = 'custom-modal';
+  overlay.style.zIndex = '1000005';
+  overlay.innerHTML = `
+    <div class="modal-content" style="max-height: 92vh; overflow-y: auto;">
+      ${html}
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay && typeof window.closeModal === 'function') {
+      window.closeModal();
+    }
+  });
+};
+
+window.closeModal = function () {
+  window.activeScannedVerificationBookingId = null;
+  const modal = document.getElementById('custom-modal');
+  if (modal) modal.remove();
+};
+
 window.showScannedCustomerVerificationModal = function (verification) {
   if (!verification || !verification.customer) return;
   const booking = verification.booking;
@@ -1015,79 +1050,142 @@ window.showScannedCustomerVerificationModal = function (verification) {
     `<span style="background:#e2e8f0; color:#1e293b; padding:4px 10px; border-radius:999px; font-size:0.78rem; font-weight:600;">👤 ${escapeHtml(m.name)} (${escapeHtml(m.relation)})</span>`
   ).join('');
 
+  const quotaPreviewBadges = [
+    selectedItems.includes('rice') ? `🍚 Rice ${escapeHtml(quota.rice)}kg` : '',
+    selectedItems.includes('wheat') ? `🌾 Wheat ${escapeHtml(quota.wheat)}kg` : '',
+    selectedItems.includes('sugar') ? `🍬 Sugar ${escapeHtml(quota.sugar)}kg` : '',
+    selectedItems.includes('oil') ? '🧴 Oil 1L' : '',
+    selectedItems.includes('dal') ? '🥣 Dal 1kg' : '',
+    selectedItems.includes('salt') ? '🧂 Salt 1kg' : '',
+    selectedItems.includes('soap') ? '🧼 Soap 2pcs' : ''
+  ].filter(Boolean).map(label =>
+    `<span style="background:#eef2ff; color:#3730a3; border:1px solid #c7d2fe; padding:3px 9px; border-radius:999px; font-size:0.78rem; font-weight:600;">${label}</span>`
+  ).join('');
+
   const statusBannerHtml = canDistribute
     ? `<div id="scanned-customer-modal-status" style="background:#eff6ff; border:1px solid #93c5fd; color:#1e3a8a; padding:10px 14px; border-radius:10px; margin-bottom:14px; font-weight:700; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-         <span>⏳ Active QR Scanned — Pending Admin Verification</span>
+         <span>⏳ Step 1: Review Card Details — Click Verify to Proceed</span>
          <span style="font-size:0.78rem; padding:3px 9px; border-radius:999px; background:${hashAuthentic ? '#2563eb' : '#d97706'}; color:white;">${hashAuthentic ? '🔐 Active Signature Valid' : '⚠️ Local Cache'}</span>
        </div>`
     : `<div id="scanned-customer-modal-status" style="background:#fef2f2; border:1px solid #fca5a5; color:#b91c1c; padding:10px 14px; border-radius:10px; margin-bottom:14px; font-weight:700;">
          🚫 ${escapeHtml(statusReason || 'Inactive booking cannot be verified.')}
        </div>`;
 
-  const actionHtml = canDistribute && booking
+  const step1ActionHtml = canDistribute && booking
     ? `
-      <div style="margin-top:14px; padding:14px; background:#f8fafc; border-radius:10px; border:1px solid #e2e8f0; text-align:left;">
-        <label for="scanned-collector-name" style="display:block; font-weight:700; font-size:0.88rem; color:#1e293b; margin-bottom:6px;">👤 Collector Present at Counter</label>
-        <select id="scanned-collector-name" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; background:white; color:#0f172a; font-size:0.95rem; margin-bottom:12px;">
+      <div style="margin-top:12px; padding:12px 14px; background:#f8fafc; border-radius:10px; border:1px solid #e2e8f0; text-align:left;">
+        <label for="scanned-collector-name" style="display:block; font-weight:700; font-size:0.86rem; color:#1e293b; margin-bottom:6px;">👤 Select Collector Present at Counter</label>
+        <select id="scanned-collector-name" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; background:white; color:#0f172a; font-size:0.95rem;">
           ${familyOptions}
         </select>
-
-        <div style="font-weight:700; font-size:0.88rem; color:#1e293b; margin-bottom:8px;">🛒 Review Items to Distribute</div>
-        <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:8px;">
-          <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="rice" ${selectedItems.includes('rice') ? 'checked' : ''}> 🍚 Rice (${escapeHtml(quota.rice)}kg)</label>
-          <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="wheat" ${selectedItems.includes('wheat') ? 'checked' : ''}> 🌾 Wheat (${escapeHtml(quota.wheat)}kg)</label>
-          <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="sugar" ${selectedItems.includes('sugar') ? 'checked' : ''}> 🍬 Sugar (${escapeHtml(quota.sugar)}kg)</label>
-          <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="oil" ${selectedItems.includes('oil') ? 'checked' : ''}> 🧴 Oil (1L)</label>
-          <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="dal" ${selectedItems.includes('dal') ? 'checked' : ''}> 🥣 Dal (1kg)</label>
-          <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="salt" ${selectedItems.includes('salt') ? 'checked' : ''}> 🧂 Salt (1kg)</label>
-          <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="soap" ${selectedItems.includes('soap') ? 'checked' : ''}> 🧼 Soap (2pcs)</label>
-        </div>
       </div>
-      <button id="btn-confirm-scanned-release" class="btn" style="width:100%; height:3rem; margin-top:14px; background:#10b981; color:white; font-weight:700; border:none;">✅ Verify Customer &amp; Distribute Ration</button>
-      <button class="btn btn-secondary" style="width:100%; margin-top:8px; background:#64748b; border:none; color:white;" onclick="window.closeModal()">✖ Cancel / Close</button>
+      <button id="btn-verify-customer-step" type="button" class="btn" style="width:100%; height:3rem; margin-top:14px; background:#2563eb; color:white; font-weight:700; border:none;">🛡️ Verify Customer Details ➔</button>
+      <button type="button" class="btn btn-secondary" style="width:100%; margin-top:8px; background:#64748b; border:none; color:white;" onclick="window.closeModal()">✖ Cancel</button>
     `
-    : `<button class="btn btn-secondary" style="width:100%; margin-top:16px; background:#64748b; border:none; color:white;" onclick="window.closeModal()">Close</button>`;
+    : `<button type="button" class="btn btn-secondary" style="width:100%; margin-top:16px; background:#64748b; border:none; color:white;" onclick="window.closeModal()">Close</button>`;
+
+  const step2Html = canDistribute && booking
+    ? `
+      <div id="scanned-step-2-confirm" style="display:none; text-align:left;">
+        <div id="scanned-step2-banner" style="background:#ecfdf5; border:1px solid #6ee7b7; color:#065f46; padding:10px 14px; border-radius:10px; margin-bottom:14px; font-weight:700;">
+          ✅ Step 2: Customer Verified by Admin — Confirm to Release Ration
+        </div>
+
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px; margin-bottom:14px; font-size:0.88rem; color:#1e293b;">
+          <div><strong>Customer:</strong> ${escapeHtml(customer.name)} &nbsp;|&nbsp; <strong>Card:</strong> <span style="font-family:monospace;">${escapeHtml(rationCard)}</span></div>
+          <div style="margin-top:4px;"><strong>Booking:</strong> #${escapeHtml(booking.id)} (${escapeHtml(booking.date)} ${escapeHtml(booking.time)})</div>
+          <div style="margin-top:4px;"><strong>Verified Collector:</strong> <span id="scanned-verified-collector-label" style="color:#1d4ed8; font-weight:700;">${escapeHtml(customer.name)}</span></div>
+        </div>
+
+        <div style="padding:14px; background:#f8fafc; border-radius:10px; border:1px solid #e2e8f0;">
+          <div style="font-weight:700; font-size:0.88rem; color:#1e293b; margin-bottom:8px;">🛒 Confirm Items to Distribute</div>
+          <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:8px;">
+            <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="rice" ${selectedItems.includes('rice') ? 'checked' : ''}> 🍚 Rice (${escapeHtml(quota.rice)}kg)</label>
+            <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="wheat" ${selectedItems.includes('wheat') ? 'checked' : ''}> 🌾 Wheat (${escapeHtml(quota.wheat)}kg)</label>
+            <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="sugar" ${selectedItems.includes('sugar') ? 'checked' : ''}> 🍬 Sugar (${escapeHtml(quota.sugar)}kg)</label>
+            <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="oil" ${selectedItems.includes('oil') ? 'checked' : ''}> 🧴 Oil (1L)</label>
+            <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="dal" ${selectedItems.includes('dal') ? 'checked' : ''}> 🥣 Dal (1kg)</label>
+            <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="salt" ${selectedItems.includes('salt') ? 'checked' : ''}> 🧂 Salt (1kg)</label>
+            <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="soap" ${selectedItems.includes('soap') ? 'checked' : ''}> 🧼 Soap (2pcs)</label>
+          </div>
+        </div>
+
+        <button id="btn-confirm-scanned-release" type="button" class="btn" style="width:100%; height:3rem; margin-top:14px; background:#10b981; color:white; font-weight:700; border:none;">✅ Confirm Verification &amp; Release Ration</button>
+        <button id="btn-back-to-details-step" type="button" class="btn btn-secondary" style="width:100%; margin-top:8px; background:#64748b; border:none; color:white;">← Back to Card Details</button>
+      </div>
+    `
+    : '';
 
   const html = `
-    <div style="text-align:left; max-height:80vh; overflow-y:auto;">
-      <h2 style="margin-bottom:12px; color:#1e293b; text-align:center;">📋 Customer Details — Admin Verification</h2>
-      ${statusBannerHtml}
+    <div style="text-align:left;">
+      <h2 id="scanned-modal-heading" style="margin-bottom:12px; color:#1e293b; text-align:center;">🪪 Customer &amp; Card Details</h2>
 
-      <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:14px; color:#1e293b;">
-        <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; font-size:0.88rem;">
-          <div><span style="color:#64748b; display:block; font-size:0.75rem;">Beneficiary Name</span><strong>${booking && booking.isPriority ? '⭐ ' : ''}${escapeHtml(customer.name)}</strong></div>
-          <div><span style="color:#64748b; display:block; font-size:0.75rem;">Ration Card No.</span><strong style="font-family:monospace;">${escapeHtml(rationCard)}</strong></div>
-          <div><span style="color:#64748b; display:block; font-size:0.75rem;">Card Type / Class</span><strong>${escapeHtml(customer.category)}</strong></div>
-          <div><span style="color:#64748b; display:block; font-size:0.75rem;">District / Phone</span><strong>${escapeHtml(customer.district)} (${escapeHtml(customer.phone)})</strong></div>
-          ${booking ? `
-            <div><span style="color:#64748b; display:block; font-size:0.75rem;">Booking ID</span><strong style="font-family:monospace;">#${escapeHtml(booking.id)}</strong></div>
-            <div><span style="color:#64748b; display:block; font-size:0.75rem;">Scheduled Slot</span><strong>${escapeHtml(booking.date)} | ${escapeHtml(booking.time)}</strong></div>
-            <div><span style="color:#64748b; display:block; font-size:0.75rem;">Current Status</span><strong>${escapeHtml(bookingStatus)}</strong></div>
-            <div><span style="color:#64748b; display:block; font-size:0.75rem;">Priority Queue</span><strong>${booking.isPriority ? '🌟 Senior Citizen Priority' : 'Standard'}</strong></div>
-          ` : ''}
+      <div id="scanned-step-1-details">
+        ${statusBannerHtml}
+
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:14px; color:#1e293b;">
+          <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; font-size:0.88rem;">
+            <div><span style="color:#64748b; display:block; font-size:0.75rem;">Beneficiary Name</span><strong>${booking && booking.isPriority ? '⭐ ' : ''}${escapeHtml(customer.name)}</strong></div>
+            <div><span style="color:#64748b; display:block; font-size:0.75rem;">Ration Card No.</span><strong style="font-family:monospace;">${escapeHtml(rationCard)}</strong></div>
+            <div><span style="color:#64748b; display:block; font-size:0.75rem;">Card Type / Class</span><strong>${escapeHtml(customer.category)}</strong></div>
+            <div><span style="color:#64748b; display:block; font-size:0.75rem;">District / Phone</span><strong>${escapeHtml(customer.district)} (${escapeHtml(customer.phone)})</strong></div>
+            ${booking ? `
+              <div><span style="color:#64748b; display:block; font-size:0.75rem;">Booking ID</span><strong style="font-family:monospace;">#${escapeHtml(booking.id)}</strong></div>
+              <div><span style="color:#64748b; display:block; font-size:0.75rem;">Scheduled Slot</span><strong>${escapeHtml(booking.date)} | ${escapeHtml(booking.time)}</strong></div>
+              <div><span style="color:#64748b; display:block; font-size:0.75rem;">Current Status</span><strong>${escapeHtml(bookingStatus)}</strong></div>
+              <div><span style="color:#64748b; display:block; font-size:0.75rem;">Priority Queue</span><strong>${booking.isPriority ? '🌟 Senior Citizen Priority' : 'Standard'}</strong></div>
+            ` : ''}
+          </div>
+          <div style="margin-top:12px; border-top:1px solid #e2e8f0; padding-top:10px;">
+            <div style="color:#64748b; font-size:0.75rem; margin-bottom:6px;">Family Members (${escapeHtml(members)})</div>
+            <div style="display:flex; flex-wrap:wrap; gap:6px;">${familyBadgesHtml}</div>
+          </div>
+          <div style="margin-top:10px; border-top:1px solid #e2e8f0; padding-top:10px;">
+            <div style="color:#64748b; font-size:0.75rem; margin-bottom:6px;">Booked Ration Entitlement</div>
+            <div style="display:flex; flex-wrap:wrap; gap:6px;">${quotaPreviewBadges}</div>
+          </div>
         </div>
-        <div style="margin-top:12px; border-top:1px solid #e2e8f0; padding-top:10px;">
-          <div style="color:#64748b; font-size:0.75rem; margin-bottom:6px;">Family Members (${escapeHtml(members)})</div>
-          <div style="display:flex; flex-wrap:wrap; gap:6px;">${familyBadgesHtml}</div>
-        </div>
+
+        ${step1ActionHtml}
       </div>
 
-      ${actionHtml}
+      ${step2Html}
     </div>
   `;
 
   window.activeScannedVerificationBookingId = booking && booking.id ? String(booking.id) : null;
+  window.showModal(html);
 
-  if (typeof window.customShowModal === 'function') {
-    window.customShowModal(html);
-  } else if (typeof showModal === 'function') {
-    showModal(html);
+  const step1El = document.getElementById('scanned-step-1-details');
+  const step2El = document.getElementById('scanned-step-2-confirm');
+  const headingEl = document.getElementById('scanned-modal-heading');
+  const verifyStepBtn = document.getElementById('btn-verify-customer-step');
+  const backStepBtn = document.getElementById('btn-back-to-details-step');
+  const confirmBtn = document.getElementById('btn-confirm-scanned-release');
+  const collectorSelect = document.getElementById('scanned-collector-name');
+  const collectorLabel = document.getElementById('scanned-verified-collector-label');
+
+  if (verifyStepBtn && step1El && step2El) {
+    verifyStepBtn.addEventListener('click', () => {
+      if (collectorSelect && collectorLabel) {
+        collectorLabel.textContent = collectorSelect.value || customer.name;
+      }
+      step1El.style.display = 'none';
+      step2El.style.display = 'block';
+      if (headingEl) headingEl.textContent = '🛡️ Verify & Confirm Distribution';
+    });
   }
 
-  const confirmBtn = document.getElementById('btn-confirm-scanned-release');
+  if (backStepBtn && step1El && step2El) {
+    backStepBtn.addEventListener('click', () => {
+      step2El.style.display = 'none';
+      step1El.style.display = 'block';
+      if (headingEl) headingEl.textContent = '🪪 Customer & Card Details';
+    });
+  }
+
   if (confirmBtn && booking) {
     confirmBtn.addEventListener('click', () => {
-      const collectorSelect = document.getElementById('scanned-collector-name');
       const selectedItemsChecked = Array.from(document.querySelectorAll('input[name="dist-items"]:checked')).map(el => el.value);
       if (selectedItemsChecked.length === 0) {
         alert('Please select at least one item to distribute.');
@@ -3070,10 +3168,8 @@ document.addEventListener('DOMContentLoaded', () => {
       <button class="btn btn-secondary" style="width: 100%; margin-top: 10px; background: #94a3b8; border: none; color: white;" onclick="window.closeModal()">🔙 Cancel</button>
     `;
 
-    if (typeof window.customShowModal === 'function') {
-      window.customShowModal(html);
-    } else {
-      showModal(html);
+    if (typeof window.showModal === 'function') {
+      window.showModal(html);
     }
   };
 
@@ -3187,10 +3283,8 @@ document.addEventListener('DOMContentLoaded', () => {
       <button class="btn" onclick="openItemsModal(${id})" style="width: 100%;">Next: Select Items ➔</button>
     `;
 
-    if (typeof window.customShowModal === 'function') {
-      window.customShowModal(html);
-    } else {
-      showModal(html);
+    if (typeof window.showModal === 'function') {
+      window.showModal(html);
     }
   };
 
@@ -3301,28 +3395,7 @@ document.addEventListener('DOMContentLoaded', () => {
       </div>
       <button class="btn" style="margin-top:20px; width:100%; background:var(--secondary);" onclick="closeModal()">${escapeHtml(t.closePanel)}</button>
     `;
-    showModal(content);
-  };
-
-  function showModal(html) {
-    const overlay = document.createElement('div');
-    overlay.className = 'modal-overlay';
-    overlay.id = 'custom-modal';
-    overlay.innerHTML = `
-      <div class="modal-content">
-        ${html}
-      </div>
-    `;
-    document.body.appendChild(overlay);
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) closeModal();
-    });
-  }
-
-  window.closeModal = function () {
-    window.activeScannedVerificationBookingId = null;
-    const modal = document.getElementById('custom-modal');
-    if (modal) modal.remove();
+    window.showModal(content);
   };
 
   window.showUserReportModal = function () {
@@ -3334,7 +3407,7 @@ document.addEventListener('DOMContentLoaded', () => {
       <div id="user-report-content"></div>
       <button class="btn btn-secondary" onclick="closeModal()" style="width:100%; margin-top:15px;">Close Panel</button>
     `;
-    showModal(html);
+    window.showModal(html);
   };
 
   window.fetchUserReport = function () {
