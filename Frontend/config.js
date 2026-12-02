@@ -33,10 +33,10 @@
    * Silently wakes the backend on page load (important for cold-starting hosted instances).
    */
   function prewarmSmartPdsBackend() {
-    if (typeof global.fetch !== 'function') return;
+    if (typeof global.fetch !== 'function') return Promise.resolve();
     const baseUrl = resolveSmartPdsBackendUrl();
-    if (!baseUrl) return;
-    global.fetch(`${baseUrl}/health`, { method: 'GET', cache: 'no-store' }).catch(() => {});
+    if (!baseUrl) return Promise.resolve();
+    return global.fetch(`${baseUrl}/health`, { method: 'GET', cache: 'no-store' }).catch(() => {});
   }
 
   /**

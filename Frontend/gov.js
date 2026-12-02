@@ -591,7 +591,13 @@ window.toggleGovLocationEditor = function(forceOpen) {
   const feedback = document.getElementById('gov-edit-feedback');
   if (editMandal) editMandal.value = document.getElementById('gov-mandal')?.value || '';
   const currentVillage = document.getElementById('gov-village')?.value || '';
-  if (editVillage) editVillage.value = (currentVillage && currentVillage !== '__ALL__') ? currentVillage : '';
+  const currentShopVal = document.getElementById('gov-shop')?.value || '';
+  let resolvedVillage = (currentVillage && currentVillage !== '__ALL__') ? currentVillage : '';
+  if (!resolvedVillage && currentShopVal) {
+    const match = currentShopVal.match(/\(([^,()]+),\s*[^,()]+,\s*[^()]+\)$/);
+    if (match && match[1]) resolvedVillage = match[1].trim();
+  }
+  if (editVillage) editVillage.value = resolvedVillage;
   if (editShop) editShop.value = '';
   if (feedback) feedback.textContent = '';
 
@@ -679,22 +685,32 @@ window.saveCustomGovLocation = function() {
   window.syncGovEditorShops();
 };
 
-document.addEventListener('DOMContentLoaded', () => {
+let govDashboardInitialized = false;
+
+function initGovDashboard() {
+  if (govDashboardInitialized) return;
+  govDashboardInitialized = true;
+
   const token = localStorage.getItem('govToken') || '';
   if (!token) {
     window.location.href = 'gov-login.html';
     return;
   }
 
+  // Populate States and hierarchy UI first so controls render immediately
+  const stateSelect = document.getElementById('gov-state');
+  populateSelectOptions(stateSelect, 'Select State', Object.keys(geoData));
+  restoreLastGovSelection();
+
   if (typeof window.prewarmSmartPdsBackend === 'function') {
-    window.prewarmSmartPdsBackend().catch(() => {});
+    window.prewarmSmartPdsBackend();
   }
 
   const verifyAuth = typeof window.smartPdsAuthFetch === 'function'
     ? window.smartPdsAuthFetch('/api/auth/me', { headers: { 'Authorization': `Bearer ${token}` } })
     : fetch(`${BACKEND_URL}/api/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } });
 
-  verifyAuth.then(res => {
+  Promise.resolve(verifyAuth).then(res => {
     if (res && (res.status === 401 || res.status === 403)) {
       localStorage.removeItem('govLoggedIn');
       localStorage.removeItem('govToken');
@@ -702,10 +718,6 @@ document.addEventListener('DOMContentLoaded', () => {
       window.location.href = 'gov-login.html';
     }
   }).catch(() => {});
-
-  const stateSelect = document.getElementById('gov-state');
-  populateSelectOptions(stateSelect, 'Select State', Object.keys(geoData));
-  restoreLastGovSelection();
 
   syncGovLiveShipments();
   renderSupplyHistory();
@@ -728,13 +740,24 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   if (typeof io !== 'undefined') {
-    const govSocket = io(BACKEND_URL, { auth: { token } });
-    govSocket.on('shipment-updated', () => {
-      syncGovLiveShipments();
-      renderSupplyHistory();
-    });
+    try {
+      const govSocket = io(BACKEND_URL, { auth: { token } });
+      govSocket.on('connect', () => {
+        syncGovLiveShipments();
+        renderSupplyHistory();
+      });
+      govSocket.on('shipment-updated', () => {
+        syncGovLiveShipments();
+        renderSupplyHistory();
+      });
+      govSocket.on('stock-update', () => {
+        syncGovLiveShipments();
+      });
+    } catch (socketErr) {
+      console.warn('Gov live socket unavailable:', socketErr);
+    }
   }
-});
+}
 
 window.updateGovHierarchy = function(level, options) {
   const opts = options || {};
@@ -849,7 +872,7 @@ window.updateGovHierarchy = function(level, options) {
 
 const BACKEND_URL = typeof window.resolveSmartPdsBackendUrl === 'function'
   ? window.resolveSmartPdsBackendUrl()
-  : (window.location.protocol === 'file:' ? 'http://localhost:5000' : window.location.origin);
+  : (window.location && window.location.protocol === 'file:' ? 'http://localhost:5000' : (window.location && window.location.origin) || 'http://localhost:5000');
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -886,11 +909,14 @@ window.sendStockToDealer = async function() {
   }
 
   try {
-    const res = await fetch(`${BACKEND_URL}/api/gov/shipments`, {
+    const reqOpts = {
       method: 'POST',
       headers: getGovAuthHeaders(),
       body: JSON.stringify({ shop, rice, wheat, sugar, oil, dal, salt, soap })
-    });
+    };
+    const res = typeof window.smartPdsAuthFetch === 'function'
+      ? await window.smartPdsAuthFetch('/api/gov/shipments', reqOpts)
+      : await fetch(`${BACKEND_URL}/api/gov/shipments`, reqOpts);
     const data = await res.json().catch(() => ({}));
     if (res.status === 401 || res.status === 403) {
       alert('Session expired. Please log in again.');
@@ -906,7 +932,7 @@ window.sendStockToDealer = async function() {
 
     alert(`Stock successfully dispatched to ${shop}! Waiting for Dealer to accept.`);
     document.querySelectorAll('.grid-form input[type="number"]').forEach(input => input.value = 0);
-    await renderSupplyHistory();
+    await Promise.all([syncGovLiveShipments(), renderSupplyHistory()]);
   } catch (err) {
     console.error('Shipment dispatch failed:', err);
     alert('Unable to reach server to dispatch shipment.');
@@ -919,9 +945,10 @@ async function renderSupplyHistory() {
 
   let history = [];
   try {
-    const res = await fetch(`${BACKEND_URL}/api/gov/shipments`, {
-      headers: getGovAuthHeaders()
-    });
+    const reqOpts = { headers: getGovAuthHeaders() };
+    const res = typeof window.smartPdsAuthFetch === 'function'
+      ? await window.smartPdsAuthFetch('/api/gov/shipments', reqOpts)
+      : await fetch(`${BACKEND_URL}/api/gov/shipments`, reqOpts);
     if (res.status === 401 || res.status === 403) {
       localStorage.removeItem('govLoggedIn');
       localStorage.removeItem('govToken');
@@ -971,4 +998,10 @@ async function renderSupplyHistory() {
       </tr>
     `;
   }).join('');
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initGovDashboard);
+} else {
+  initGovDashboard();
 }
