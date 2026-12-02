@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ration-v15';
+const CACHE_NAME = 'ration-v16';
 const ASSETS = [
     './',
     './index.html',
@@ -19,6 +19,8 @@ const ASSETS = [
     './admin-stock.html',
     './gov.html',
     './gov-login.html',
+    './gov-geo-data.js',
+    './gov.js',
     './rebook.html',
     './images/smart-pds-logo.png'
 ];
