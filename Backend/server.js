@@ -103,18 +103,36 @@ function parseItemsList(items, itemsTaken) {
 
 function parseAllowedOrigins() {
     const raw = process.env.ALLOWED_ORIGINS || '';
-    const list = raw.split(',').map(s => s.trim()).filter(Boolean);
+    const list = raw
+        .split(',')
+        .map(s => s.trim().replace(/\/+$/, ''))
+        .filter(Boolean);
     return list;
+}
+
+function matchesOriginPattern(origin, pattern) {
+    if (origin === pattern) return true;
+    if (!pattern.includes('*')) return false;
+    const escaped = pattern
+        .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/\*/g, '[^/]+');
+    return new RegExp(`^${escaped}$`, 'i').test(origin);
 }
 
 function isOriginAllowed(origin, allowedList, requestOrigin = null) {
     if (!origin) return true; // Same-origin / server-to-server / curl
-    if (requestOrigin && origin === requestOrigin) return true;
-    if (allowedList.length > 0 && allowedList.includes(origin)) {
+    const cleanOrigin = String(origin).trim().replace(/\/+$/, '');
+    const cleanRequestOrigin = requestOrigin ? String(requestOrigin).trim().replace(/\/+$/, '') : null;
+
+    if (cleanRequestOrigin && cleanOrigin === cleanRequestOrigin) return true;
+    if (allowedList.length > 0 && allowedList.some(pattern => matchesOriginPattern(cleanOrigin, pattern))) {
+        return true;
+    }
+    if (process.env.ALLOW_VERCEL_ORIGINS !== 'false' && /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(cleanOrigin)) {
         return true;
     }
     if (process.env.NODE_ENV !== 'production') {
-        return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+        return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(cleanOrigin);
     }
     return false;
 }

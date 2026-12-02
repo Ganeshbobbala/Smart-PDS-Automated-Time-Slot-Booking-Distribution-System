@@ -239,6 +239,48 @@ describe('API Security, Booking Integrity & Stock Concurrency', () => {
                 req.end();
             });
             assert.equal(crossOriginRes.status, 403);
+
+            // Allows HTTPS Vercel deployment origins by default without leaking Access-Control-Allow-Origin to untrusted domains
+            const vercelOriginRes = await new Promise((resolve, reject) => {
+                const req = http.request({
+                    hostname: '127.0.0.1',
+                    port,
+                    path: '/api/auth/status',
+                    method: 'GET',
+                    headers: { Origin: 'https://smart-pds-frontend.vercel.app' }
+                }, res => {
+                    res.resume();
+                    res.on('end', () => resolve({ status: res.statusCode, acao: res.headers['access-control-allow-origin'] }));
+                });
+                req.on('error', reject);
+                req.end();
+            });
+            assert.equal(vercelOriginRes.status, 200);
+            assert.equal(vercelOriginRes.acao, 'https://smart-pds-frontend.vercel.app');
+
+            // Can pin to exact custom origin by setting ALLOW_VERCEL_ORIGINS=false
+            const prevVercelAllow = process.env.ALLOW_VERCEL_ORIGINS;
+            try {
+                process.env.ALLOW_VERCEL_ORIGINS = 'false';
+                const pinnedRejectRes = await new Promise((resolve, reject) => {
+                    const req = http.request({
+                        hostname: '127.0.0.1',
+                        port,
+                        path: '/api/auth/status',
+                        method: 'GET',
+                        headers: { Origin: 'https://smart-pds-frontend.vercel.app' }
+                    }, res => {
+                        res.resume();
+                        res.on('end', () => resolve({ status: res.statusCode }));
+                    });
+                    req.on('error', reject);
+                    req.end();
+                });
+                assert.equal(pinnedRejectRes.status, 403);
+            } finally {
+                if (prevVercelAllow === undefined) delete process.env.ALLOW_VERCEL_ORIGINS;
+                else process.env.ALLOW_VERCEL_ORIGINS = prevVercelAllow;
+            }
         } finally {
             process.env.NODE_ENV = prevEnv;
         }

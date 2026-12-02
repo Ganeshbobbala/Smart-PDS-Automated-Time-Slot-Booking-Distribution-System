@@ -216,7 +216,7 @@ function redirectToPortalLogin() {
   }
 }
 
-async function apiFetch(endpoint, options = {}) {
+async function apiFetch(endpoint, options = {}, onRetryStatus = null) {
   const token = getAuthToken();
   const headers = {
     ...(options.headers || {})
@@ -227,10 +227,13 @@ async function apiFetch(endpoint, options = {}) {
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
-  const response = await fetch(`${BACKEND_URL}${endpoint}`, {
+  const reqOpts = {
     ...options,
     headers
-  });
+  };
+  const response = typeof window.smartPdsAuthFetch === 'function'
+    ? await window.smartPdsAuthFetch(endpoint, reqOpts, onRetryStatus)
+    : await fetch(`${BACKEND_URL}${endpoint}`, reqOpts);
   if (response.status === 401 && !endpoint.startsWith('/api/auth/') && endpoint !== '/api/login') {
     console.warn('Session expired or unauthorized for', endpoint);
     redirectToPortalLogin();
@@ -1658,6 +1661,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const form = document.getElementById('customer-login-form');
     if (form) {
+      if (typeof window.prewarmSmartPdsBackend === 'function') {
+        window.prewarmSmartPdsBackend();
+      }
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
 
@@ -1681,13 +1687,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         try {
-          const response = await fetch(`${BACKEND_URL}/api/login`, {
+          const response = await apiFetch('/api/login', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ rationCard })
           });
 
-          const result = await response.json();
+          const result = await response.json().catch(() => ({}));
 
           if (response.ok) {
             const familyList = getFamilyMembersList(result.rationCard, result.name, result.family_members);
@@ -4038,6 +4043,10 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     };
 
+    if (typeof window.prewarmSmartPdsBackend === 'function') {
+      window.prewarmSmartPdsBackend();
+    }
+
     fetch(`${BACKEND_URL}/api/auth/status`)
       .then(r => r.ok ? r.json() : null)
       .then(status => {
@@ -4094,6 +4103,8 @@ document.addEventListener('DOMContentLoaded', () => {
               password,
               rememberMe: true
             })
+          }, (statusMsg) => {
+            if (signupBtn) signupBtn.textContent = statusMsg;
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) {
@@ -4172,6 +4183,10 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
+    if (typeof window.prewarmSmartPdsBackend === 'function') {
+      window.prewarmSmartPdsBackend();
+    }
+
     fetch(`${BACKEND_URL}/api/auth/status`)
       .then(r => r.ok ? r.json() : null)
       .then(status => {
@@ -4226,6 +4241,8 @@ document.addEventListener('DOMContentLoaded', () => {
           const res = await apiFetch('/api/auth/admin/login', {
             method: 'POST',
             body: JSON.stringify({ email, password, rememberMe })
+          }, (statusMsg) => {
+            if (loginBtn) loginBtn.textContent = statusMsg;
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok || !data.token) {
@@ -4310,6 +4327,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const res = await apiFetch('/api/auth/admin/forgot-password', {
           method: 'POST',
           body: JSON.stringify({ email: targetEmail })
+        }, (statusMsg) => {
+          if (forgotSendBtn) forgotSendBtn.textContent = statusMsg;
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.resetToken) {
@@ -4401,6 +4420,8 @@ document.addEventListener('DOMContentLoaded', () => {
               newPassword,
               rememberMe: true
             })
+          }, (statusMsg) => {
+            if (forgotResetBtn) forgotResetBtn.textContent = statusMsg;
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok || !data.token) {

@@ -135,11 +135,22 @@
     <a href="index.html" class="back-link">← Return to Main Page</a>
   </div>
 
-  <script src="config.js"></script>
+  <script src="config.js?v=auth_v2"></script>
   <script>
     const BACKEND_URL = typeof window.resolveSmartPdsBackendUrl === 'function'
       ? window.resolveSmartPdsBackendUrl()
       : (window.location.protocol === 'file:' ? 'http://localhost:5000' : window.location.origin);
+
+    if (typeof window.prewarmSmartPdsBackend === 'function') {
+      window.prewarmSmartPdsBackend();
+    }
+
+    function govAuthFetch(endpoint, options, onStatus) {
+      if (typeof window.smartPdsAuthFetch === 'function') {
+        return window.smartPdsAuthFetch(endpoint, options, onStatus);
+      }
+      return fetch(`${BACKEND_URL}${endpoint}`, options);
+    }
 
     function isGovTokenValid(token) {
       if (!token || typeof token !== 'string' || token.split('.').length !== 3) return false;
@@ -210,10 +221,12 @@
       }
 
       try {
-        const res = await fetch(`${BACKEND_URL}/api/auth/gov/signup`, {
+        const res = await govAuthFetch('/api/auth/gov/signup', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name, email, password, rememberMe: true })
+        }, (msg) => {
+          if (signupBtn) signupBtn.textContent = msg;
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {

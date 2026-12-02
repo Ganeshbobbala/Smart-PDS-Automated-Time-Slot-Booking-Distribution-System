@@ -14,6 +14,10 @@
   ],
   "rewrites": [
     {
+      "source": "/api/:path*",
+      "destination": "https://smart-pds-automated-time-slot-booking.onrender.com/api/:path*"
+    },
+    {
       "source": "/Frontend/:path*",
       "destination": "/:path*"
     }
