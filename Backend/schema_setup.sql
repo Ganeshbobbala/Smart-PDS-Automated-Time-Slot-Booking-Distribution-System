@@ -73,12 +73,32 @@ CREATE TABLE IF NOT EXISTS public."SmsNotification" (
 -- 5. Admin & Government Operator Accounts table
 CREATE TABLE IF NOT EXISTS public."AdminAccount" (
     id SERIAL PRIMARY KEY,
-    email TEXT UNIQUE NOT NULL,
+    email TEXT NOT NULL,
     name TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('admin', 'gov')),
     password_hash TEXT NOT NULL,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now())
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()),
+    UNIQUE (email, role)
 );
+
+-- Upgrade legacy single-column email unique constraint to composite (email, role)
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public."AdminAccount"'::regclass
+          AND conname = 'AdminAccount_email_key'
+    ) THEN
+        ALTER TABLE public."AdminAccount" DROP CONSTRAINT "AdminAccount_email_key";
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public."AdminAccount"'::regclass
+          AND conname = 'AdminAccount_email_role_key'
+    ) THEN
+        ALTER TABLE public."AdminAccount" ADD CONSTRAINT "AdminAccount_email_role_key" UNIQUE (email, role);
+    END IF;
+END $$;
 
 -- 6. Government-to-Shop Stock Shipments table
 CREATE TABLE IF NOT EXISTS public."Shipment" (

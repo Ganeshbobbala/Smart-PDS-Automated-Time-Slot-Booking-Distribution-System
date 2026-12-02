@@ -117,6 +117,65 @@ function getBookingItemsList(booking, fallbackItems = ['rice', 'wheat', 'sugar',
   return fallbackItems;
 }
 
+const KNOWN_FAMILY_PRESETS = {
+  '231234567890': [
+    { name: 'Srilatha', relation: 'Spouse' },
+    { name: 'Radha', relation: 'Child' },
+    { name: 'Balarama', relation: 'Child' }
+  ],
+  '214785236985': [
+    { name: 'Lakshmi', relation: 'Spouse' },
+    { name: 'Mahesh', relation: 'Child' },
+    { name: 'Divya', relation: 'Child' },
+    { name: 'Teja', relation: 'Child' }
+  ],
+  '258741369258': [
+    { name: 'Anusha', relation: 'Spouse' },
+    { name: 'Rohit', relation: 'Child' }
+  ],
+  '241478529632': [
+    { name: 'Kavya', relation: 'Spouse' },
+    { name: 'Akhil', relation: 'Child' },
+    { name: 'Harsha', relation: 'Child' }
+  ],
+  '269631478965': [
+    { name: 'Rani', relation: 'Spouse' },
+    { name: 'Siva', relation: 'Child' },
+    { name: 'Priya', relation: 'Child' }
+  ],
+  '314159265358': [
+    { name: 'Sujatha', relation: 'Spouse' }
+  ],
+  '271828182845': [
+    { name: 'Ramesh', relation: 'Spouse' },
+    { name: 'Arjun', relation: 'Child' },
+    { name: 'Bhuvana', relation: 'Child' },
+    { name: 'Chetan', relation: 'Child' },
+    { name: 'Devi', relation: 'Child' }
+  ]
+};
+
+function getFamilyMembersList(rationCard, primaryName, count = 4) {
+  const headName = primaryName || 'Card Holder';
+  const familyList = [{ name: headName, relation: 'Self' }];
+  const preset = KNOWN_FAMILY_PRESETS[String(rationCard || '').trim()];
+  if (Array.isArray(preset)) {
+    return familyList.concat(preset);
+  }
+  const membersCount = Math.max(1, Number(count) || 4);
+  for (let i = 1; i < membersCount; i++) {
+    familyList.push({ name: 'Family Member ' + i, relation: 'Dependent' });
+  }
+  return familyList;
+}
+
+function isValidRealEmail(email) {
+  if (typeof email !== 'string') return false;
+  const trimmed = email.trim().toLowerCase();
+  if (!trimmed || trimmed.length > 254 || trimmed.includes('..')) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed);
+}
+
 function isJwtTokenExpired(token) {
   if (!token || typeof token !== 'string') return true;
   const parts = token.split('.');
@@ -220,7 +279,7 @@ function syncPauseStateUI(paused) {
   const pauseBanner = document.getElementById('pause-banner');
   const bookBtn = document.getElementById('book-btn');
   if (pauseBanner) pauseBanner.style.display = paused ? 'block' : 'none';
-  if (bookBtn && paused) bookBtn.disabled = true;
+  if (bookBtn) bookBtn.disabled = Boolean(paused);
 
   const dashPauseBanner = document.getElementById('dashboard-pause-banner');
   if (dashPauseBanner) dashPauseBanner.style.display = paused ? 'block' : 'none';
@@ -282,7 +341,7 @@ function initSocket() {
 
     socket.on('new-booking', (booking) => {
       const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-      if (!bookings.find(b => b.id === booking.id)) {
+      if (!bookings.find(b => String(b.id) === String(booking.id))) {
         bookings.push(booking);
         localStorage.setItem('bookings', JSON.stringify(bookings));
         renderCurrentPage();
@@ -293,13 +352,46 @@ function initSocket() {
     });
 
     socket.on('status-changed', (updatedBooking) => {
+      if (!updatedBooking || !updatedBooking.id) return;
       const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-      const index = bookings.findIndex(b => b.id === updatedBooking.id);
+      const index = bookings.findIndex(b => String(b.id) === String(updatedBooking.id));
+      const activeUser = JSON.parse(localStorage.getItem('user') || 'null');
+      const isRelevant = activeUser && (
+        activeUser.role === 'admin' ||
+        activeUser.role === 'gov' ||
+        String(updatedBooking.rationCard) === String(activeUser.rationCard)
+      );
+
       if (index !== -1) {
         bookings[index] = { ...bookings[index], ...updatedBooking };
         localStorage.setItem('bookings', JSON.stringify(bookings));
-        renderCurrentPage();
+      } else if (isRelevant) {
+        bookings.unshift(updatedBooking);
+        localStorage.setItem('bookings', JSON.stringify(bookings));
       }
+
+      // Live update open Digital Pass modal if viewing this booking
+      const openPassOverlay = document.getElementById('digital-pass-overlay');
+      if (openPassOverlay && String(openPassOverlay.dataset.bookingId || '') === String(updatedBooking.id)) {
+        const passStatusEl = document.getElementById('pass-status-val');
+        const nextStatus = String(updatedBooking.status || '').toUpperCase();
+        if (passStatusEl && nextStatus) {
+          passStatusEl.textContent = nextStatus === 'COLLECTED' ? 'COLLECTED ✅' : nextStatus;
+          passStatusEl.style.color = nextStatus === 'COLLECTED' ? '#4ade80' : '#fbbf24';
+        }
+      }
+
+      if (activeUser && activeUser.role === 'user' && String(updatedBooking.rationCard) === String(activeUser.rationCard)) {
+        const st = String(updatedBooking.status || '').toLowerCase();
+        if (st === 'collected') {
+          if (typeof window.addNotification === 'function') {
+            window.addNotification('Ration Verified & Collected ✅', `Slot #${updatedBooking.id} (${updatedBooking.date}) verified by admin.`, 'success');
+          }
+          triggerNativeNotification('Ration Collected ✅', `Your slot #${updatedBooking.id} has been verified & collected.`);
+        }
+      }
+
+      renderCurrentPage();
     });
 
     socket.on('stock-update', (newStock) => {
@@ -312,7 +404,9 @@ function initSocket() {
       localStorage.setItem('currentToken', data.currentToken);
       // If on token screen, update UI
       const tokenEl = document.getElementById('current-token-val');
-      if (tokenEl) tokenEl.textContent = data.currentToken;
+      if (tokenEl) tokenEl.textContent = `#${data.currentToken}`;
+      if (typeof window.updateQueueUI === 'function') window.updateQueueUI(data.currentToken);
+      if (typeof window.renderFlowchartCounts === 'function') window.renderFlowchartCounts();
     });
 
     socket.on('news-update', (news) => {
@@ -363,9 +457,10 @@ window.updateToken = function (change) {
 
 window.callPriorityToken = function () {
   const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-  const nextPriority = bookings.find(b => b.isPriority && b.status === 'booked');
+  const nextPriority = bookings.find(b => b.isPriority && isActiveBookingStatus(b.status));
   if (nextPriority) {
-    const token = (nextPriority.id % 50) + 10;
+    const numericId = Number.parseInt(String(nextPriority.id).replace(/\D/g, ''), 10) || 0;
+    const token = (numericId % 50) + 10;
     if (socket) socket.emit('set-token', token);
     alert(`Priority Service: Calling Token #${token} (${nextPriority.customerName}) 🌟`);
   } else {
@@ -692,10 +787,14 @@ window.addNotification = function (title, message, type = 'success') {
 function renderCurrentPage() {
   const path = currentPage; // Use the cleaned currentPage variable
   if (path === 'dashboard.html' && typeof window.renderCustomerBookings === 'function') window.renderCustomerBookings();
+  if (path === 'wallet.html' && typeof window.renderWalletPass === 'function') window.renderWalletPass();
+  if (path === 'booking.html' && typeof window.refreshBookingSlots === 'function') window.refreshBookingSlots();
+  if (path === 'rebook.html' && typeof window.refreshRebookSlots === 'function') window.refreshRebookSlots();
   if (path === 'admin.html' && typeof window.renderAdminDashboard === 'function') {
     window.renderAdminDashboard();
     if (typeof initCharts === 'function') initCharts();
   }
+  if (path === 'admin-stock.html' && typeof window.renderStock === 'function') window.renderStock();
   if (path === 'gov.html' && typeof window.renderGovBookings === 'function') {
     const b = JSON.parse(localStorage.getItem('bookings') || '[]');
     window.renderGovBookings(b);
@@ -711,13 +810,25 @@ function updateOfflineStatus(online) {
 }
 
 let html5QrcodeScanner = null;
+let qrScanInProgress = false;
+
+function setScannerStatus(message, isError = false) {
+  const statusEl = document.getElementById('qr-scan-status');
+  if (!statusEl) return;
+  statusEl.style.display = message ? 'block' : 'none';
+  statusEl.style.background = isError ? '#fef2f2' : '#eff6ff';
+  statusEl.style.color = isError ? '#b91c1c' : '#1d4ed8';
+  statusEl.style.border = isError ? '1px solid #fecaca' : '1px solid #bfdbfe';
+  statusEl.textContent = message || '';
+}
 
 // Admin: Scan QR Code using Device Camera
 window.adminScanQRCode = function () {
   const modal = document.getElementById('qr-scanner-modal');
   if (modal) modal.style.display = 'flex';
+  setScannerStatus('');
 
-  if (!html5QrcodeScanner) {
+  if (!html5QrcodeScanner && typeof Html5QrcodeScanner !== 'undefined') {
     html5QrcodeScanner = new Html5QrcodeScanner(
       "qr-reader", { fps: 10, qrbox: { width: 250, height: 250 } }, false);
 
@@ -728,6 +839,7 @@ window.adminScanQRCode = function () {
 window.closeAdminScanner = function () {
   const modal = document.getElementById('qr-scanner-modal');
   if (modal) modal.style.display = 'none';
+  setScannerStatus('');
 
   if (html5QrcodeScanner) {
     html5QrcodeScanner.clear().catch(error => {
@@ -737,53 +849,333 @@ window.closeAdminScanner = function () {
   }
 };
 
-function onScanSuccess(decodedText, decodedResult) {
+function createQrCropFile(file, cropMode = 'passBox') {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+
+        // Crop upper-middle white QR box inside Digital Pass card (or full crisp canvas)
+        const sx = cropMode === 'passBox' ? Math.floor(w * 0.14) : 0;
+        const sy = cropMode === 'passBox' ? Math.floor(h * 0.12) : 0;
+        const sw = cropMode === 'passBox' ? Math.floor(w * 0.72) : w;
+        const sh = cropMode === 'passBox' ? Math.floor(h * 0.46) : h;
+
+        const pad = 40;
+        canvas.width = sw + pad * 2;
+        canvas.height = sh + pad * 2;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(img, sx, sy, sw, sh, pad, pad, sw, sh);
+
+        if (cropMode === 'highContrast') {
+          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const data = imgData.data;
+          for (let i = 0; i < data.length; i += 4) {
+            const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            const val = lum < 135 ? 0 : 255;
+            data[i] = val;
+            data[i + 1] = val;
+            data[i + 2] = val;
+            data[i + 3] = 255;
+          }
+          ctx.putImageData(imgData, 0, 0);
+        }
+
+        canvas.toBlob((blob) => {
+          URL.revokeObjectURL(url);
+          if (!blob) return reject(new Error('Canvas crop failed'));
+          resolve(new File([blob], 'qr-crop.png', { type: 'image/png' }));
+        }, 'image/png');
+      } catch (e) {
+        URL.revokeObjectURL(url);
+        reject(e);
+      }
+    };
+    img.onerror = (err) => {
+      URL.revokeObjectURL(url);
+      reject(err);
+    };
+    img.src = url;
+  });
+}
+
+window.scanUploadedQrFile = async function (input) {
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  if (typeof Html5Qrcode === 'undefined') {
+    alert('QR scanner library not loaded yet. Please refresh the page.');
+    input.value = '';
+    return;
+  }
+
+  setScannerStatus('🔍 Decoding downloaded QR image...');
+  const fileScanner = new Html5Qrcode('qr-file-reader-tmp');
   try {
-    let code = String(decodedText).trim();
+    let decodedText = null;
+    try {
+      decodedText = await fileScanner.scanFile(file, false);
+    } catch (_) {
+      // Digital_Pass_*.png cards have gradient chrome around the white QR square; crop & sharpen cleanly
+      try {
+        const cropped = await createQrCropFile(file, 'passBox');
+        decodedText = await fileScanner.scanFile(cropped, false);
+      } catch (_) {
+        const bwCropped = await createQrCropFile(file, 'highContrast');
+        decodedText = await fileScanner.scanFile(bwCropped, false);
+      }
+    }
+
+    if (decodedText) {
+      await onScanSuccess(decodedText);
+    } else {
+      setScannerStatus('❌ Could not read a valid QR code from that image.', true);
+    }
+  } catch (err) {
+    console.warn('Uploaded QR file decode failed:', err);
+    setScannerStatus('❌ No valid QR code detected in image. Try entering the Booking ID / Card Number below.', true);
+  } finally {
+    try { await fileScanner.clear(); } catch (_) {}
+    input.value = '';
+  }
+};
+
+window.showScannedCustomerVerificationModal = function (verification) {
+  if (!verification || !verification.customer) return;
+  const booking = verification.booking;
+  const customer = verification.customer;
+  const hashAuthentic = Boolean(verification.hashAuthentic);
+  const canDistribute = Boolean(verification.canDistribute);
+  const statusReason = verification.statusReason || '';
+
+  const rationCard = customer.rationCard || (booking && booking.rationCard) || 'N/A';
+  const members = Math.max(1, Number(customer.family_members || (booking && booking.family_members) || 4));
+  const familyList = Array.isArray(customer.family) && customer.family.length > 0
+    ? customer.family
+    : getFamilyMembersList(rationCard, customer.name, members);
+
+  if (rationCard && rationCard !== 'N/A') {
+    const existingCache = JSON.parse(localStorage.getItem('userData_' + rationCard) || 'null') || {};
+    localStorage.setItem('userData_' + rationCard, JSON.stringify({
+      ...existingCache,
+      ...customer,
+      family: familyList
+    }));
+  }
+
+  const bookingStatus = booking ? String(booking.status || 'booked').toUpperCase() : 'NO ACTIVE SLOT';
+  const selectedItems = booking
+    ? getBookingItemsList(booking, ['rice', 'wheat', 'sugar', 'oil', 'dal', 'salt', 'soap'])
+    : ['rice', 'wheat', 'sugar', 'oil', 'dal', 'salt', 'soap'];
+  const quota = customer.quota || {
+    rice: members * 5,
+    wheat: members * 1,
+    sugar: Math.max(1, members * 0.5),
+    oil: 1,
+    dal: 1,
+    salt: 1,
+    soap: 2
+  };
+
+  const familyOptions = familyList.map(m =>
+    `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)} (${escapeHtml(m.relation)})</option>`
+  ).join('');
+
+  const familyBadgesHtml = familyList.map(m =>
+    `<span style="background:#e2e8f0; color:#1e293b; padding:4px 10px; border-radius:999px; font-size:0.78rem; font-weight:600;">👤 ${escapeHtml(m.name)} (${escapeHtml(m.relation)})</span>`
+  ).join('');
+
+  const statusBannerHtml = canDistribute
+    ? `<div style="background:#ecfdf5; border:1px solid #6ee7b7; color:#065f46; padding:10px 14px; border-radius:10px; margin-bottom:14px; font-weight:700; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+         <span>✅ QR Verified — Active Booking Ready</span>
+         <span style="font-size:0.78rem; padding:3px 9px; border-radius:999px; background:${hashAuthentic ? '#10b981' : '#f59e0b'}; color:white;">${hashAuthentic ? '🛡️ Server Hash Authentic' : '⚠️ Offline Cache'}</span>
+       </div>`
+    : `<div style="background:#fffbeb; border:1px solid #fcd34d; color:#92400e; padding:10px 14px; border-radius:10px; margin-bottom:14px; font-weight:700;">
+         ⚠️ ${escapeHtml(statusReason || 'Verification Notice')}
+       </div>`;
+
+  const actionHtml = canDistribute && booking
+    ? `
+      <div style="margin-top:14px; padding:14px; background:#f8fafc; border-radius:10px; border:1px solid #e2e8f0; text-align:left;">
+        <label for="scanned-collector-name" style="display:block; font-weight:700; font-size:0.88rem; color:#1e293b; margin-bottom:6px;">👤 Collector Present at Counter</label>
+        <select id="scanned-collector-name" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; background:white; color:#0f172a; font-size:0.95rem; margin-bottom:12px;">
+          ${familyOptions}
+        </select>
+
+        <div style="font-weight:700; font-size:0.88rem; color:#1e293b; margin-bottom:8px;">🛒 Items to Distribute</div>
+        <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:8px;">
+          <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="rice" ${selectedItems.includes('rice') ? 'checked' : ''}> 🍚 Rice (${escapeHtml(quota.rice)}kg)</label>
+          <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="wheat" ${selectedItems.includes('wheat') ? 'checked' : ''}> 🌾 Wheat (${escapeHtml(quota.wheat)}kg)</label>
+          <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="sugar" ${selectedItems.includes('sugar') ? 'checked' : ''}> 🍬 Sugar (${escapeHtml(quota.sugar)}kg)</label>
+          <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="oil" ${selectedItems.includes('oil') ? 'checked' : ''}> 🧴 Oil (1L)</label>
+          <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="dal" ${selectedItems.includes('dal') ? 'checked' : ''}> 🥣 Dal (1kg)</label>
+          <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="salt" ${selectedItems.includes('salt') ? 'checked' : ''}> 🧂 Salt (1kg)</label>
+          <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; color:#1e293b; cursor:pointer;"><input type="checkbox" name="dist-items" value="soap" ${selectedItems.includes('soap') ? 'checked' : ''}> 🧼 Soap (2pcs)</label>
+        </div>
+      </div>
+      <button id="btn-confirm-scanned-release" class="btn" style="width:100%; height:3rem; margin-top:14px; background:#10b981; color:white; font-weight:700; border:none;">✅ Confirm &amp; Release Ration (Real-Time)</button>
+      <button class="btn btn-secondary" style="width:100%; margin-top:8px; background:#64748b; border:none; color:white;" onclick="window.closeModal()">Close</button>
+    `
+    : `<button class="btn btn-secondary" style="width:100%; margin-top:16px; background:#64748b; border:none; color:white;" onclick="window.closeModal()">Close</button>`;
+
+  const html = `
+    <div style="text-align:left; max-height:80vh; overflow-y:auto;">
+      <h2 style="margin-bottom:12px; color:#1e293b; text-align:center;">🪪 Verified Customer Details</h2>
+      ${statusBannerHtml}
+
+      <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:14px; color:#1e293b;">
+        <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; font-size:0.88rem;">
+          <div><span style="color:#64748b; display:block; font-size:0.75rem;">Beneficiary Name</span><strong>${booking && booking.isPriority ? '⭐ ' : ''}${escapeHtml(customer.name)}</strong></div>
+          <div><span style="color:#64748b; display:block; font-size:0.75rem;">Ration Card No.</span><strong style="font-family:monospace;">${escapeHtml(rationCard)}</strong></div>
+          <div><span style="color:#64748b; display:block; font-size:0.75rem;">Card Type / Class</span><strong>${escapeHtml(customer.category)}</strong></div>
+          <div><span style="color:#64748b; display:block; font-size:0.75rem;">District / Phone</span><strong>${escapeHtml(customer.district)} (${escapeHtml(customer.phone)})</strong></div>
+          ${booking ? `
+            <div><span style="color:#64748b; display:block; font-size:0.75rem;">Booking ID</span><strong style="font-family:monospace;">#${escapeHtml(booking.id)}</strong></div>
+            <div><span style="color:#64748b; display:block; font-size:0.75rem;">Scheduled Slot</span><strong>${escapeHtml(booking.date)} | ${escapeHtml(booking.time)}</strong></div>
+            <div><span style="color:#64748b; display:block; font-size:0.75rem;">Current Status</span><strong>${escapeHtml(bookingStatus)}</strong></div>
+            <div><span style="color:#64748b; display:block; font-size:0.75rem;">Priority Queue</span><strong>${booking.isPriority ? '🌟 Senior Citizen Priority' : 'Standard'}</strong></div>
+          ` : ''}
+        </div>
+        <div style="margin-top:12px; border-top:1px solid #e2e8f0; padding-top:10px;">
+          <div style="color:#64748b; font-size:0.75rem; margin-bottom:6px;">Family Members (${escapeHtml(members)})</div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px;">${familyBadgesHtml}</div>
+        </div>
+      </div>
+
+      ${actionHtml}
+    </div>
+  `;
+
+  if (typeof window.customShowModal === 'function') {
+    window.customShowModal(html);
+  } else if (typeof showModal === 'function') {
+    showModal(html);
+  }
+
+  const confirmBtn = document.getElementById('btn-confirm-scanned-release');
+  if (confirmBtn && booking) {
+    confirmBtn.addEventListener('click', () => {
+      const collectorSelect = document.getElementById('scanned-collector-name');
+      const selectedItemsChecked = Array.from(document.querySelectorAll('input[name="dist-items"]:checked')).map(el => el.value);
+      if (selectedItemsChecked.length === 0) {
+        alert('Please select at least one item to distribute.');
+        return;
+      }
+      if (collectorSelect && collectorSelect.value) {
+        const allBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+        const idx = allBookings.findIndex(b => String(b.id) === String(booking.id));
+        if (idx !== -1) {
+          allBookings[idx].collectorName = collectorSelect.value;
+          localStorage.setItem('bookings', JSON.stringify(allBookings));
+        }
+      }
+      window.finalizeCollection(booking.id, selectedItemsChecked);
+    });
+  }
+};
+
+async function onScanSuccess(decodedText, decodedResult) {
+  if (qrScanInProgress) return;
+  qrScanInProgress = true;
+  try {
+    let raw = String(decodedText || '').trim().replace(/^#/, '');
+    if (!raw) return;
+
     let parsedData = null;
     try {
-      parsedData = JSON.parse(decodedText);
-      if (parsedData && parsedData.id) {
-        code = String(parsedData.id).trim();
-      } else if (parsedData && parsedData.bookingId) {
-        code = String(parsedData.bookingId).trim();
-      } else if (parsedData && (parsedData.card || parsedData.rationCard)) {
-        code = String(parsedData.card || parsedData.rationCard).trim();
+      parsedData = JSON.parse(raw);
+    } catch (_) {}
+
+    setScannerStatus('⏳ Verifying QR & loading customer details in real time...');
+
+    let verification = null;
+    try {
+      const res = await apiFetch('/api/admin/verify-qr', {
+        method: 'POST',
+        body: JSON.stringify({
+          code: raw,
+          ...(parsedData && typeof parsedData === 'object' ? parsedData : {})
+        })
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok && body.verified) {
+        verification = body;
+      } else if (res.status === 404) {
+        setScannerStatus('❌ ' + (body.error || 'Booking / Customer not found.'), true);
+        alert('❌ ' + (body.error || 'Invalid Booking ID or Ration Card. Please check and try again.'));
+        return;
       }
-    } catch (e) {
-      // If it's not JSON, assume raw ID or ration card
+    } catch (netErr) {
+      console.warn('Live QR verification unreachable, falling back to local cache:', netErr);
     }
 
-    const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-    let bIndex = bookings.findIndex(b => b && String(b.id) === code);
-    if (bIndex === -1 && code) {
-      // Also match by ration card number
-      bIndex = bookings.findIndex(b => b && (String(b.rationCard) === code || (parsedData && String(b.rationCard) === String(parsedData.card || parsedData.rationCard))));
-    }
-
-
-    if (bIndex !== -1) {
-      // Only process if it's currently booked or active (not already collected/expired)
-      if (bookings[bIndex].status !== 'collected' && bookings[bIndex].status !== 'expired') {
-        window.closeAdminScanner();
-        // Trigger the item selection modal just like a manual click
-        if (typeof window.markCollected === 'function') {
-          window.markCollected(bookings[bIndex].id);
-        } else {
-          alert("Error: Verification module not loaded.");
+    // Fallback to local bookings cache only if server verification couldn't be reached
+    if (!verification) {
+      const code = parsedData
+        ? String(parsedData.id || parsedData.bookingId || parsedData.card || parsedData.rationCard || '').trim()
+        : raw;
+      const cardCode = parsedData ? String(parsedData.card || parsedData.rationCard || '').trim() : (/^\d{12}$/.test(raw) ? raw : '');
+      const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+      let match = bookings.find(b => b && String(b.id) === code);
+      if (!match && (cardCode || code)) {
+        const matchesCard = (b) => b && (String(b.rationCard) === (cardCode || code));
+        match = bookings.find(b => matchesCard(b) && isActiveBookingStatus(b.status)) || bookings.find(matchesCard);
+      }
+      if (!match) {
+        setScannerStatus('❌ Invalid Booking ID or Ration Card not found locally.', true);
+        alert('❌ Error: Invalid Booking ID. Please check the number and try again.');
+        return;
+      }
+      const cachedUser = JSON.parse(localStorage.getItem('userData_' + match.rationCard) || 'null') || {};
+      const members = cachedUser.family_members || match.family_members || 4;
+      verification = {
+        verified: true,
+        hashAuthentic: false,
+        canDistribute: isActiveBookingStatus(match.status),
+        statusReason: isActiveBookingStatus(match.status) ? null : `Booking is already marked as ${String(match.status).toUpperCase()}.`,
+        booking: match,
+        customer: {
+          name: cachedUser.name || match.customerName,
+          rationCard: match.rationCard,
+          phone: cachedUser.phone || match.phone || '0000000000',
+          district: cachedUser.district || 'Hyderabad',
+          category: cachedUser.category || match.predictedCardType || 'BPL (White)',
+          family_members: members,
+          family: cachedUser.family || getFamilyMembersList(match.rationCard, cachedUser.name || match.customerName, members)
         }
-      } else {
-        document.getElementById('manual-booking-id') && (document.getElementById('manual-booking-id').value = '');
-        alert(`⚠️ This booking is already marked as ${bookings[bIndex].status.toUpperCase()}`);
-      }
-    } else {
-      document.getElementById('manual-booking-id') && (document.getElementById('manual-booking-id').value = '');
-      alert("❌ Error: Invalid Booking ID. Please check the number and try again.");
+      };
     }
+
+    // Sync live booking & customer details into local cache immediately so dashboard updates in real time
+    if (verification.booking && verification.booking.id) {
+      const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+      const idx = bookings.findIndex(b => String(b.id) === String(verification.booking.id));
+      if (idx !== -1) {
+        bookings[idx] = { ...bookings[idx], ...verification.booking };
+      } else {
+        bookings.unshift(verification.booking);
+      }
+      localStorage.setItem('bookings', JSON.stringify(bookings));
+      if (typeof window.renderAdminDashboard === 'function') {
+        window.renderAdminDashboard();
+      }
+    }
+
+    window.closeAdminScanner();
+    window.showScannedCustomerVerificationModal(verification);
   } catch (error) {
     console.error("Scan processing error:", error);
     document.getElementById('manual-booking-id') && (document.getElementById('manual-booking-id').value = '');
+    setScannerStatus('❌ Error processing QR code.', true);
     alert("❌ An error occurred while processing the Booking ID.");
+  } finally {
+    qrScanInProgress = false;
   }
 }
 
@@ -796,7 +1188,7 @@ window.submitManualBookingId = function () {
   if (inputEl && inputEl.value.trim() !== '') {
     onScanSuccess(inputEl.value.trim());
   } else {
-    alert("Please enter a valid Booking ID");
+    alert("Please enter a valid Booking ID or 12-digit Ration Card number");
   }
 };
 
@@ -1156,9 +1548,9 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      // Verify token with backend (handles server restarts / rotated secrets)
+      // Verify token with backend (handles server restarts / rotated secrets without logging out on 502/503 cold starts)
       apiFetch('/api/auth/me').then(res => {
-        if (!res.ok) redirectToPortalLogin();
+        if (res.status === 401 || res.status === 403) redirectToPortalLogin();
       }).catch(() => {});
     }
   }
@@ -1298,55 +1690,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const result = await response.json();
 
           if (response.ok) {
-            let familyList = [{ name: result.name, relation: 'Self' }];
-            if (result.rationCard === '231234567890') {
-              familyList.push(
-                { name: 'Srilatha', relation: 'Spouse' },
-                { name: 'Radha', relation: 'Child' },
-                { name: 'Balarama', relation: 'Child' }
-              );
-            } else if (result.rationCard === '214785236985') {
-              familyList.push(
-                { name: 'Lakshmi', relation: 'Spouse' },
-                { name: 'Mahesh', relation: 'Child' },
-                { name: 'Divya', relation: 'Child' },
-                { name: 'Teja', relation: 'Child' }
-              );
-            } else if (result.rationCard === '258741369258') {
-              familyList.push(
-                { name: 'Anusha', relation: 'Spouse' },
-                { name: 'Rohit', relation: 'Child' }
-              );
-            } else if (result.rationCard === '241478529632') {
-              familyList.push(
-                { name: 'Kavya', relation: 'Spouse' },
-                { name: 'Akhil', relation: 'Child' },
-                { name: 'Harsha', relation: 'Child' }
-              );
-            } else if (result.rationCard === '269631478965') {
-              familyList.push(
-                { name: 'Rani', relation: 'Spouse' },
-                { name: 'Siva', relation: 'Child' },
-                { name: 'Priya', relation: 'Child' }
-              );
-            } else if (result.rationCard === '314159265358') {
-              familyList.push(
-                { name: 'Sujatha', relation: 'Spouse' }
-              );
-            } else if (result.rationCard === '271828182845') {
-              familyList.push(
-                { name: 'Ramesh', relation: 'Spouse' },
-                { name: 'Arjun', relation: 'Child' },
-                { name: 'Bhuvana', relation: 'Child' },
-                { name: 'Chetan', relation: 'Child' },
-                { name: 'Devi', relation: 'Child' }
-              );
-            } else {
-              const membersCount = result.family_members || 4;
-              for (let i = 1; i < membersCount; i++) {
-                familyList.push({ name: 'Family Member ' + i, relation: 'Dependent' });
-              }
-            }
+            const familyList = getFamilyMembersList(result.rationCard, result.name, result.family_members);
 
             // SAVE SESSION WITH SIGNED TOKEN
             if (result.token) {
@@ -1419,7 +1763,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (quotaGrid) {
           const lang = localStorage.getItem('language') || 'en';
-          const t = translations[lang];
+          const t = translations[lang] || translations.en || {};
 
           const items = [
             { key: 'rice', color: '#3498db', icon: '🍚', val: userData.quota.rice },
@@ -1907,10 +2251,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const allBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
 
     // Fraud / Duplicate Check: check if user already has an active booking for this date
-    const existingBooking = allBookings.find(b => 
-      b.rationCard === user.rationCard && 
-      b.date === chosenDate && 
-      (b.status === 'booked' || b.status === 'rebooked' || b.status === 'active')
+    const existingBooking = allBookings.find(b =>
+      b.rationCard === user.rationCard &&
+      b.date === chosenDate &&
+      isActiveBookingStatus(b.status)
     );
 
     if (existingBooking) {
@@ -1927,6 +2271,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
           }
           existingBooking.time = slotTime;
+          existingBooking.status = data.status || 'rebooked';
           if (data.hash) existingBooking.hash = data.hash;
           localStorage.setItem('bookings', JSON.stringify(allBookings));
 
@@ -2173,7 +2518,7 @@ document.addEventListener('DOMContentLoaded', () => {
           slotsContainer.innerHTML = '<p style="color:red;">Daily limit reached. No slots available.</p>';
           bookBtn.disabled = true;
         } else {
-          bookBtn.disabled = false;
+          bookBtn.disabled = (localStorage.getItem('bookingsPaused') === 'true');
           renderSlots(slots);
         }
       } else {
@@ -2181,6 +2526,19 @@ document.addEventListener('DOMContentLoaded', () => {
         bookBtn.disabled = true;
       }
     });
+
+    window.refreshBookingSlots = () => {
+      if (!dateInput.value) return;
+      const selectedSlot = document.querySelector('.slot-card.selected');
+      const selectedIndex = selectedSlot ? selectedSlot.dataset.index : null;
+      dateInput.dispatchEvent(new Event('change'));
+      if (selectedIndex !== null) {
+        const reSelected = document.querySelector(`.slot-card[data-index="${selectedIndex}"]`);
+        if (reSelected && !reSelected.classList.contains('disabled')) {
+          reSelected.classList.add('selected');
+        }
+      }
+    };
 
     // Trigger initial render
     dateInput.dispatchEvent(new Event('change'));
@@ -2535,6 +2893,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
     const lang = localStorage.getItem('language') || 'en';
+    const t = translations[lang] || translations.en || {};
     data.forEach(b => {
       const row = document.createElement('tr');
       if (b.isPriority) {
@@ -2548,7 +2907,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         // Robust calculation for the "Items to Distribute" column
         const uData = JSON.parse(localStorage.getItem('userData_' + (b.rationCard || '1234567890'))) || {};
-        const members = uData.family_members || (uData.family ? uData.family.length : 4);
+        const members = uData.family_members || (uData.family ? uData.family.length : (Number(b.family_members) || 4));
 
         let sel = b.selectedItems;
         // If selectedItems is missing, try to restore it from items_taken string or use defaults
@@ -2589,14 +2948,14 @@ document.addEventListener('DOMContentLoaded', () => {
           <td style="font-size: 0.85rem; color: #64748b; font-family: monospace;">#${escapeHtml(b.id)}</td>
           <td>${escapeHtml(b.date)}</td>
           <td>${escapeHtml(b.time)}</td>
-          <td><span class="badge badge-${escapeHtml(currentStatus)}">${escapeHtml(translations[lang][currentStatus] || b.status)}</span></td>
+          <td><span class="badge badge-${escapeHtml(currentStatus)}">${escapeHtml(t[currentStatus] || b.status)}</span></td>
           <td style="font-size: 0.8rem; color: #64748b; font-weight: 500;">${escapeHtml(itemsTakenText)}</td>
           <td style="min-width: 260px;">
             <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
               ${(currentStatus === 'booked' || currentStatus === 'active' || currentStatus === 'confirmed' || currentStatus === 'rebooked' || currentStatus === 'rescheduled') ? `
-                <button class="btn btn-secondary btn-sm" onclick="markCollected(${b.id})" style="padding: 5px 9px; font-size: 0.75rem;">${translations[lang]?.markCollected || 'Mark Collected'}</button>
-                <button class="btn btn-secondary btn-sm" onclick="verifyDetails(${b.id})" style="padding: 5px 9px; font-size: 0.75rem; background-color:#3498db; border:none; color:white;">${translations[lang]?.verifyDetails || 'Verify'}</button>
-                <button class="btn btn-secondary btn-sm" onclick="adminReschedule(${b.id})" style="padding: 5px 9px; font-size: 0.75rem; background-color:#f39c12; border:none; color:white;">${translations[lang]?.reschedule || 'Reschedule'}</button>
+                <button class="btn btn-secondary btn-sm" onclick="markCollected(${b.id})" style="padding: 5px 9px; font-size: 0.75rem;">${t.markCollected || 'Mark Collected'}</button>
+                <button class="btn btn-secondary btn-sm" onclick="verifyDetails(${b.id})" style="padding: 5px 9px; font-size: 0.75rem; background-color:#3498db; border:none; color:white;">${t.verifyDetails || 'Verify'}</button>
+                <button class="btn btn-secondary btn-sm" onclick="adminReschedule(${b.id})" style="padding: 5px 9px; font-size: 0.75rem; background-color:#f39c12; border:none; color:white;">${t.reschedule || 'Reschedule'}</button>
                 ${b.remindedAt ? `
                   <span style="font-size:0.7rem; color:#065f46; background:#ecfdf5; border:1px solid #a7f3d0; padding:3px 6px; border-radius:4px; font-weight:700;">✅ Reminded (${b.remindedAt})</span>
                   <button class="btn btn-secondary btn-sm" onclick="sendReminder(${b.id})" style="padding: 3px 6px; font-size: 0.7rem; background-color:#10b981; border:none; color:white;" title="Send Reminder Again">🔔</button>
@@ -2673,6 +3032,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const uData = JSON.parse(localStorage.getItem('userData_' + (booking.rationCard || ''))) || {};
     const members = uData.family_members || (uData.family ? uData.family.length : (booking.family_members || 4));
 
+    let serverResult = null;
     try {
       const response = await apiFetch('/api/update-status', {
         method: 'POST',
@@ -2682,12 +3042,13 @@ document.addEventListener('DOMContentLoaded', () => {
           family_members: members,
           items: items,
           items_taken: items.join(', '),
+          collectorName: booking.collectorName || '',
           hash: booking.hash
         })
       });
-      const result = await response.json().catch(() => ({}));
+      serverResult = await response.json().catch(() => ({}));
       if (!response.ok) {
-        alert(result.error || 'Failed to mark booking as collected.');
+        alert(serverResult.error || 'Failed to mark booking as collected.');
         return;
       }
     } catch (err) {
@@ -2696,20 +3057,27 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    if (serverResult && serverResult.booking) {
+      Object.assign(booking, serverResult.booking);
+    }
     booking.status = 'collected';
     booking.selectedItems = items;
     booking.items_taken = items.join(', ');
     localStorage.setItem('bookings', JSON.stringify(bookings));
 
-    const stock = JSON.parse(localStorage.getItem('stock') || '{}');
-    if (items.includes('rice')) stock.rice = Math.max(0, (stock.rice || 0) - (members * 5));
-    if (items.includes('wheat')) stock.wheat = Math.max(0, (stock.wheat || 0) - (members * 1));
-    if (items.includes('sugar')) stock.sugar = Math.max(0, (stock.sugar || 0) - (members * 0.5));
-    if (items.includes('oil') && stock.oil !== undefined) stock.oil = Math.max(0, stock.oil - 1);
-    if (items.includes('dal') && stock.dal !== undefined) stock.dal = Math.max(0, stock.dal - 1);
-    if (items.includes('salt') && stock.salt !== undefined) stock.salt = Math.max(0, stock.salt - 1);
-    if (items.includes('soap') && stock.soap !== undefined) stock.soap = Math.max(0, stock.soap - 2);
-    localStorage.setItem('stock', JSON.stringify(stock));
+    if (serverResult && serverResult.stock) {
+      localStorage.setItem('stock', JSON.stringify(serverResult.stock));
+    } else {
+      const stock = JSON.parse(localStorage.getItem('stock') || '{}');
+      if (items.includes('rice')) stock.rice = Math.max(0, (stock.rice || 0) - (members * 5));
+      if (items.includes('wheat')) stock.wheat = Math.max(0, (stock.wheat || 0) - (members * 1));
+      if (items.includes('sugar')) stock.sugar = Math.max(0, (stock.sugar || 0) - (members * 0.5));
+      if (items.includes('oil') && stock.oil !== undefined) stock.oil = Math.max(0, stock.oil - 1);
+      if (items.includes('dal') && stock.dal !== undefined) stock.dal = Math.max(0, stock.dal - 1);
+      if (items.includes('salt') && stock.salt !== undefined) stock.salt = Math.max(0, stock.salt - 1);
+      if (items.includes('soap') && stock.soap !== undefined) stock.soap = Math.max(0, stock.soap - 2);
+      localStorage.setItem('stock', JSON.stringify(stock));
+    }
 
     if (typeof window.closeModal === 'function') window.closeModal();
     window.renderAdminDashboard();
@@ -2743,12 +3111,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!booking) return;
 
     const uData = JSON.parse(localStorage.getItem('userData_' + (booking.rationCard || ''))) || {};
-    let familyOptions = '';
-    if (uData && uData.family && Array.isArray(uData.family)) {
-      familyOptions = uData.family.map(m => `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)} (${escapeHtml(m.relation)})</option>`).join('');
-    } else {
-      familyOptions = `<option value="${escapeHtml(booking.customerName)}">${escapeHtml(booking.customerName)}</option>`;
-    }
+    const membersCount = uData.family_members || booking.family_members || 4;
+    const resolvedFamily = (uData && uData.family && Array.isArray(uData.family))
+      ? uData.family
+      : getFamilyMembersList(booking.rationCard, uData.name || booking.customerName, membersCount);
+    const familyOptions = resolvedFamily.map(m => `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)} (${escapeHtml(m.relation)})</option>`).join('');
 
     const html = `
       <h2 style="margin-bottom:10px; color: var(--accent);">👤 Verify Collector</h2>
@@ -2831,25 +3198,24 @@ document.addEventListener('DOMContentLoaded', () => {
 
   window.showVerificationPanel = function (id) {
     const lang = localStorage.getItem('language') || 'en';
-    const t = translations[lang];
+    const t = translations[lang] || translations.en || {};
     const bookings = JSON.parse(localStorage.getItem('bookings') || '[]');
     const booking = bookings.find(b => String(b.id) === String(id));
     if (!booking) return;
 
     const userData = JSON.parse(localStorage.getItem('userData_' + (booking.rationCard || '1234567890'))) || {};
     const members = userData.family_members || (userData.family ? userData.family.length : (booking.family_members || 4));
+    const resolvedFamily = Array.isArray(userData.family) && userData.family.length > 0
+      ? userData.family
+      : getFamilyMembersList(booking.rationCard, userData.name || booking.customerName, members);
 
     let familyHtml = '<ul style="list-style:none; padding:0; text-align:left; margin:15px 0;">';
-    if (userData.family) {
-      userData.family.forEach(m => {
-        familyHtml += `<li style="padding:10px 0; border-bottom:1px solid #f1f5f9; display:flex; justify-content:space-between;">
-          <span style="font-weight:600; color:#1e293b;">${escapeHtml(m.name)}</span>
-          <span style="color:#64748b; font-size:0.8rem;">${escapeHtml(m.relation)}</span>
-        </li>`;
-      });
-    } else {
-      familyHtml += '<li style="padding:10px 0; color:#64748b;">No family data available.</li>';
-    }
+    resolvedFamily.forEach(m => {
+      familyHtml += `<li style="padding:10px 0; border-bottom:1px solid #f1f5f9; display:flex; justify-content:space-between;">
+        <span style="font-weight:600; color:#1e293b;">${escapeHtml(m.name)}</span>
+        <span style="color:#64748b; font-size:0.8rem;">${escapeHtml(m.relation)}</span>
+      </li>`;
+    });
     familyHtml += '</ul>';
 
     const items = getBookingItemsList(booking, ['rice', 'wheat', 'sugar', 'oil', 'dal', 'salt', 'soap']);
@@ -3105,7 +3471,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       if (latestStock) {
         localStorage.setItem('stock', JSON.stringify(latestStock));
-        if (typeof renderStock === 'function') renderStock();
+        if (typeof window.renderStock === 'function') window.renderStock();
       }
     } catch (err) {
       console.error('Manual Stock Sync Failed:', err);
@@ -3150,7 +3516,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       shipments.splice(idx, 1);
       localStorage.setItem('pendingShipments', JSON.stringify(shipments));
-      if (typeof renderStock === 'function') renderStock();
+      if (typeof window.renderStock === 'function') window.renderStock();
       window.renderPendingShipments();
     } catch (err) {
       console.error('Accept shipment failed:', err);
@@ -3176,20 +3542,21 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   // ---------- ADMIN STOCK PAGE SPECIFIC ----------
-  if (window.location.pathname.includes('admin-stock.html')) {
+  if (currentPage === 'admin-stock.html') {
     const tbody = document.querySelector('#stock-table tbody');
     const alertDiv = document.getElementById('low-stock-alert');
 
     function renderStock() {
       const stock = JSON.parse(localStorage.getItem('stock') || '{}');
       const lang = localStorage.getItem('language') || 'en';
+      const t = translations[lang] || translations.en || {};
       if(!tbody) return;
       tbody.innerHTML = '';
       let lowStockItems = [];
       for (let [item, qty] of Object.entries(stock)) {
-        if (item === '_id' || item === '__v') continue;
+        if (item === '_id' || item === '__v' || item === 'id') continue;
         const row = document.createElement('tr');
-        const displayName = translations[lang][item] || (item.charAt(0).toUpperCase() + item.slice(1));
+        const displayName = t[item] || (item.charAt(0).toUpperCase() + item.slice(1));
         const unit = item === 'soap' ? 'pcs' : 'kg';
         row.innerHTML = `
             <td style="font-weight:600; color:#1e293b;">${escapeHtml(displayName)}</td>
@@ -3202,6 +3569,20 @@ document.addEventListener('DOMContentLoaded', () => {
         alertDiv.textContent = lowStockItems.length > 0 ? `Low stock alert: ${lowStockItems.join(', ')}` : '';
       }
     }
+    window.renderStock = renderStock;
+
+    window.syncStockFromServer = async function () {
+      try {
+        const res = await apiFetch('/api/admin/stock');
+        if (res.ok) {
+          const data = await res.json();
+          localStorage.setItem('stock', JSON.stringify(data));
+          renderStock();
+        }
+      } catch (err) {
+        console.warn('Could not sync stock from server:', err);
+      }
+    };
 
     window.updateStock = async function (item, delta) {
       try {
@@ -3224,6 +3605,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     renderStock();
+    window.syncStockFromServer();
     window.renderPendingShipments();
     window.syncShipmentsFromServer();
   }
@@ -3636,45 +4018,123 @@ document.addEventListener('DOMContentLoaded', () => {
   // ---------- ADMIN SIGNUP ----------
   if (currentPage === 'admin-signup.html') {
     const user = JSON.parse(localStorage.getItem('user'));
-    if (user && user.role === 'admin' && getAuthToken()) {
+    const existingToken = getAuthToken();
+    if (user && user.role === 'admin' && existingToken && !isJwtTokenExpired(existingToken)) {
       window.location.href = 'admin.html';
       return;
     }
 
+    const noticeEl = document.getElementById('admin-signup-notice');
+    const errorEl = document.getElementById('admin-signup-error');
     const signupForm = document.getElementById('admin-signup-form');
+    const signupBtn = document.getElementById('admin-signup-btn');
+
+    const showSignupError = (msg) => {
+      if (errorEl) {
+        errorEl.textContent = msg;
+        errorEl.style.display = 'block';
+      } else {
+        alert(msg);
+      }
+    };
+
+    fetch(`${BACKEND_URL}/api/auth/status`)
+      .then(r => r.ok ? r.json() : null)
+      .then(status => {
+        if (!status || !status.admin) return;
+        if (status.admin.registered) {
+          localStorage.setItem('adminOneTimeSignupDone', 'true');
+          if (noticeEl) {
+            noticeEl.innerHTML = '✅ One-time Admin signup is already complete! <a href="admin-login.html" style="color:#047857;font-weight:700;text-decoration:underline;">Go to Admin Login →</a>';
+            noticeEl.style.display = 'block';
+          }
+          if (!status.admin.openSignup && signupForm) {
+            signupForm.style.display = 'none';
+          }
+        }
+      })
+      .catch(() => {});
+
     if (signupForm) {
       signupForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const email = document.getElementById('admin-signup-email').value.trim().toLowerCase();
-        const password = document.getElementById('admin-signup-password').value.trim();
-        const confirmPassword = document.getElementById('admin-signup-confirm').value.trim();
-        const inviteInput = document.getElementById('admin-signup-invite');
-        const inviteCode = inviteInput ? inviteInput.value.trim() : '';
+        if (errorEl) errorEl.style.display = 'none';
 
+        const nameInput = document.getElementById('admin-signup-name');
+        const name = nameInput ? nameInput.value.trim() : '';
+        const email = document.getElementById('admin-signup-email').value.trim().toLowerCase();
+        const password = document.getElementById('admin-signup-password').value;
+        const confirmPassword = document.getElementById('admin-signup-confirm').value;
+
+        if (!isValidRealEmail(email)) {
+          showSignupError('Please enter a valid real email address.');
+          return;
+        }
         if (password !== confirmPassword) {
-          alert('Passwords do not match. Please re-enter.');
+          showSignupError('Passwords do not match. Please re-enter.');
           return;
         }
         if (password.length < 6) {
-          alert('Password must be at least 6 characters.');
+          showSignupError('Password must be at least 6 characters.');
           return;
+        }
+
+        const origBtnText = signupBtn ? signupBtn.textContent : '';
+        if (signupBtn) {
+          signupBtn.disabled = true;
+          signupBtn.textContent = 'Creating account...';
         }
 
         try {
           const res = await apiFetch('/api/auth/admin/signup', {
             method: 'POST',
-            body: JSON.stringify({ email, password, ...(inviteCode ? { inviteCode } : {}) })
+            body: JSON.stringify({
+              ...(name ? { name } : {}),
+              email,
+              password,
+              rememberMe: true
+            })
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) {
-            alert(data.error || 'Admin signup failed.');
+            if (res.status === 409) {
+              localStorage.setItem('adminRegisteredEmail', email);
+              localStorage.setItem('adminOneTimeSignupDone', 'true');
+              if (noticeEl) {
+                noticeEl.innerHTML = `✅ This email is already registered (one-time signup done). Redirecting to <a href="admin-login.html?registeredEmail=${encodeURIComponent(email)}" style="color:#047857;font-weight:700;text-decoration:underline;">Admin Login →</a>`;
+                noticeEl.style.display = 'block';
+              }
+              setTimeout(() => {
+                window.location.href = `admin-login.html?registeredEmail=${encodeURIComponent(email)}`;
+              }, 1200);
+              return;
+            }
+            showSignupError(data.error || 'Admin signup failed.');
             return;
           }
-          alert(`Admin signup successful! Account created for: ${email}\nRedirecting to login...`);
-          window.location.href = `admin-login.html?registeredEmail=${encodeURIComponent(email)}`;
+
+          const savedEmail = (data.user && data.user.email) || email;
+          localStorage.setItem('adminRegisteredEmail', savedEmail);
+          localStorage.setItem('adminOneTimeSignupDone', 'true');
+          if (data.token) {
+            localStorage.setItem('authToken', data.token);
+            localStorage.setItem('user', JSON.stringify({
+              name: (data.user && data.user.name) || savedEmail,
+              email: savedEmail,
+              role: 'admin'
+            }));
+            window.location.href = 'admin.html';
+            return;
+          }
+          window.location.href = `admin-login.html?registeredEmail=${encodeURIComponent(savedEmail)}`;
         } catch (err) {
           console.error('Admin signup error:', err);
-          alert('Unable to reach server for signup.');
+          showSignupError('Unable to reach server for signup.');
+        } finally {
+          if (signupBtn) {
+            signupBtn.disabled = false;
+            signupBtn.textContent = origBtnText;
+          }
         }
       });
     }
@@ -3683,41 +4143,284 @@ document.addEventListener('DOMContentLoaded', () => {
   // ---------- ADMIN LOGIN ----------
   if (currentPage === 'admin-login.html') {
     const user = JSON.parse(localStorage.getItem('user'));
+    const existingToken = getAuthToken();
     const urlParams = new URLSearchParams(window.location.search);
-    const regEmail = urlParams.get('registeredEmail');
+    const regEmail = urlParams.get('registeredEmail') || localStorage.getItem('adminRegisteredEmail') || '';
     const emailInput = document.getElementById('admin-email');
+    const signupPrompt = document.getElementById('admin-signup-prompt');
+    const statusEl = document.getElementById('admin-auth-status');
+    const errorEl = document.getElementById('admin-login-error');
+    const loginBtn = document.getElementById('admin-login-btn');
+
+    if (user && user.role === 'admin' && existingToken && !isJwtTokenExpired(existingToken)) {
+      window.location.href = 'admin.html';
+      return;
+    } else if (user && user.role === 'admin' && existingToken && isJwtTokenExpired(existingToken)) {
+      localStorage.removeItem('user');
+      localStorage.removeItem('authToken');
+    }
+
     if (emailInput && regEmail) {
       emailInput.value = regEmail;
     }
 
-    if (user && user.role === 'admin' && getAuthToken()) {
-      window.location.href = 'admin.html';
-      return;
+    if (localStorage.getItem('adminOneTimeSignupDone') === 'true') {
+      if (signupPrompt) signupPrompt.style.display = 'none';
+      if (statusEl) {
+        statusEl.textContent = '✅ One-time registration complete. Sign in with your email and password.';
+        statusEl.style.display = 'block';
+      }
     }
+
+    fetch(`${BACKEND_URL}/api/auth/status`)
+      .then(r => r.ok ? r.json() : null)
+      .then(status => {
+        if (!status || !status.admin) return;
+        if (status.admin.registered) {
+          localStorage.setItem('adminOneTimeSignupDone', 'true');
+          if (signupPrompt) signupPrompt.style.display = 'none';
+          if (statusEl) {
+            statusEl.textContent = '✅ One-time registration complete. Sign in with your email and password.';
+            statusEl.style.display = 'block';
+          }
+        } else {
+          localStorage.removeItem('adminOneTimeSignupDone');
+          if (signupPrompt) signupPrompt.style.display = 'block';
+          if (statusEl) statusEl.style.display = 'none';
+        }
+      })
+      .catch(() => {});
+
+    const showLoginError = (msg) => {
+      if (errorEl) {
+        errorEl.textContent = msg;
+        errorEl.style.display = 'block';
+      } else {
+        alert(msg);
+      }
+    };
 
     const loginForm = document.getElementById('admin-login-form');
     if (loginForm) {
       loginForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (errorEl) errorEl.style.display = 'none';
+
         const email = document.getElementById('admin-email').value.trim().toLowerCase();
-        const password = document.getElementById('admin-password').value.trim();
+        const password = document.getElementById('admin-password').value;
+        const rememberEl = document.getElementById('admin-remember');
+        const rememberMe = rememberEl ? rememberEl.checked : true;
+
+        if (!isValidRealEmail(email)) {
+          showLoginError('Please enter a valid real email address.');
+          return;
+        }
+
+        const origBtnText = loginBtn ? loginBtn.textContent : '';
+        if (loginBtn) {
+          loginBtn.disabled = true;
+          loginBtn.textContent = 'Signing in...';
+        }
 
         try {
           const res = await apiFetch('/api/auth/admin/login', {
             method: 'POST',
-            body: JSON.stringify({ email, password })
+            body: JSON.stringify({ email, password, rememberMe })
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok || !data.token) {
-            alert(data.error || 'Invalid email or password for admin.');
+            showLoginError(data.error || 'Invalid email or password for admin.');
             return;
           }
+          const savedEmail = (data.user && data.user.email) || email;
           localStorage.setItem('authToken', data.token);
-          localStorage.setItem('user', JSON.stringify({ name: data.user.name || data.user.email, email: data.user.email, role: 'admin' }));
+          localStorage.setItem('user', JSON.stringify({ name: data.user.name || savedEmail, email: savedEmail, role: 'admin' }));
+          localStorage.setItem('adminRegisteredEmail', savedEmail);
+          localStorage.setItem('adminOneTimeSignupDone', 'true');
           window.location.href = 'admin.html';
         } catch (err) {
           console.error('Admin login error:', err);
-          alert('Unable to reach server for authentication.');
+          showLoginError('Unable to reach server for authentication.');
+        } finally {
+          if (loginBtn) {
+            loginBtn.disabled = false;
+            loginBtn.textContent = origBtnText;
+          }
+        }
+      });
+    }
+
+    // Admin Forgot / Reset Password flow
+    const cardTitle = document.getElementById('admin-card-title');
+    const forgotToggle = document.getElementById('admin-forgot-toggle');
+    const forgotSection = document.getElementById('admin-forgot-section');
+    const forgotRequestForm = document.getElementById('admin-forgot-request-form');
+    const forgotResetForm = document.getElementById('admin-forgot-reset-form');
+    const forgotEmailInput = document.getElementById('admin-forgot-email');
+    const forgotInfoEl = document.getElementById('admin-forgot-info');
+    const forgotBack = document.getElementById('admin-forgot-back');
+    const forgotResend = document.getElementById('admin-forgot-resend');
+    const forgotSendBtn = document.getElementById('admin-forgot-send-btn');
+    const forgotResetBtn = document.getElementById('admin-forgot-reset-btn');
+    let adminResetToken = '';
+    let adminResetEmail = '';
+
+    const showForgotMode = (enabled) => {
+      if (errorEl) errorEl.style.display = 'none';
+      if (forgotInfoEl) forgotInfoEl.style.display = 'none';
+      if (enabled) {
+        if (loginForm) loginForm.style.display = 'none';
+        if (signupPrompt) signupPrompt.style.display = 'none';
+        if (statusEl) statusEl.style.display = 'none';
+        if (forgotSection) forgotSection.style.display = 'block';
+        if (forgotRequestForm) forgotRequestForm.style.display = 'block';
+        if (forgotResetForm) forgotResetForm.style.display = 'none';
+        if (cardTitle) cardTitle.textContent = 'Reset Admin Password';
+        if (forgotEmailInput && emailInput && emailInput.value.trim()) {
+          forgotEmailInput.value = emailInput.value.trim();
+        }
+      } else {
+        if (forgotSection) forgotSection.style.display = 'none';
+        if (loginForm) loginForm.style.display = 'block';
+        if (localStorage.getItem('adminOneTimeSignupDone') === 'true') {
+          if (signupPrompt) signupPrompt.style.display = 'none';
+          if (statusEl) statusEl.style.display = 'block';
+        } else if (signupPrompt) {
+          signupPrompt.style.display = 'block';
+        }
+        if (cardTitle) cardTitle.textContent = (translations[localStorage.getItem('language') || 'en']?.adminLoginTitle) || 'Admin Login';
+      }
+    };
+
+    const requestAdminResetCode = async (targetEmail) => {
+      if (errorEl) errorEl.style.display = 'none';
+      if (forgotInfoEl) forgotInfoEl.style.display = 'none';
+      if (!isValidRealEmail(targetEmail)) {
+        showLoginError('Please enter a valid registered email address.');
+        return;
+      }
+
+      const origText = forgotSendBtn ? forgotSendBtn.textContent : '';
+      if (forgotSendBtn) {
+        forgotSendBtn.disabled = true;
+        forgotSendBtn.textContent = 'Sending code...';
+      }
+
+      try {
+        const res = await apiFetch('/api/auth/admin/forgot-password', {
+          method: 'POST',
+          body: JSON.stringify({ email: targetEmail })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.resetToken) {
+          showLoginError(data.error || 'Unable to send password reset code.');
+          return;
+        }
+        adminResetToken = data.resetToken;
+        adminResetEmail = targetEmail;
+        if (forgotRequestForm) forgotRequestForm.style.display = 'none';
+        if (forgotResetForm) forgotResetForm.style.display = 'block';
+        if (forgotInfoEl) {
+          forgotInfoEl.textContent = data.devOtp
+            ? `✅ Dev mode verification code for ${targetEmail}: ${data.devOtp}`
+            : `✅ A 6-digit verification code has been sent to ${targetEmail}.`;
+          forgotInfoEl.style.display = 'block';
+        }
+      } catch (err) {
+        console.error('Admin forgot-password error:', err);
+        showLoginError('Unable to reach server for password reset.');
+      } finally {
+        if (forgotSendBtn) {
+          forgotSendBtn.disabled = false;
+          forgotSendBtn.textContent = origText;
+        }
+      }
+    };
+
+    if (forgotToggle) {
+      forgotToggle.addEventListener('click', (e) => {
+        e.preventDefault();
+        showForgotMode(true);
+      });
+    }
+    if (forgotBack) {
+      forgotBack.addEventListener('click', (e) => {
+        e.preventDefault();
+        showForgotMode(false);
+      });
+    }
+    if (forgotResend) {
+      forgotResend.addEventListener('click', (e) => {
+        e.preventDefault();
+        const email = (forgotEmailInput ? forgotEmailInput.value : adminResetEmail).trim().toLowerCase();
+        requestAdminResetCode(email);
+      });
+    }
+    if (forgotRequestForm) {
+      forgotRequestForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const email = forgotEmailInput ? forgotEmailInput.value.trim().toLowerCase() : '';
+        requestAdminResetCode(email);
+      });
+    }
+    if (forgotResetForm) {
+      forgotResetForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (errorEl) errorEl.style.display = 'none';
+
+        const otp = (document.getElementById('admin-forgot-otp')?.value || '').trim();
+        const newPassword = document.getElementById('admin-forgot-new-password')?.value || '';
+        const confirmPassword = document.getElementById('admin-forgot-confirm-password')?.value || '';
+
+        if (!/^\d{6}$/.test(otp)) {
+          showLoginError('Please enter the 6-digit verification code.');
+          return;
+        }
+        if (newPassword.length < 6) {
+          showLoginError('New password must be at least 6 characters.');
+          return;
+        }
+        if (newPassword !== confirmPassword) {
+          showLoginError('Passwords do not match. Please re-enter.');
+          return;
+        }
+
+        const origText = forgotResetBtn ? forgotResetBtn.textContent : '';
+        if (forgotResetBtn) {
+          forgotResetBtn.disabled = true;
+          forgotResetBtn.textContent = 'Updating password...';
+        }
+
+        try {
+          const res = await apiFetch('/api/auth/admin/reset-password', {
+            method: 'POST',
+            body: JSON.stringify({
+              email: adminResetEmail,
+              otp,
+              resetToken: adminResetToken,
+              newPassword,
+              rememberMe: true
+            })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.token) {
+            showLoginError(data.error || 'Failed to reset password.');
+            return;
+          }
+          const savedEmail = (data.user && data.user.email) || adminResetEmail;
+          localStorage.setItem('authToken', data.token);
+          localStorage.setItem('user', JSON.stringify({ name: (data.user && data.user.name) || savedEmail, email: savedEmail, role: 'admin' }));
+          localStorage.setItem('adminRegisteredEmail', savedEmail);
+          localStorage.setItem('adminOneTimeSignupDone', 'true');
+          window.location.href = 'admin.html';
+        } catch (err) {
+          console.error('Admin reset-password error:', err);
+          showLoginError('Unable to reach server to reset password.');
+        } finally {
+          if (forgotResetBtn) {
+            forgotResetBtn.disabled = false;
+            forgotResetBtn.textContent = origText;
+          }
         }
       });
     }
@@ -3828,7 +4531,7 @@ window.rescheduleBooking = function (id) {
 
 window.downloadReceipt = function (bookingId) {
   const allBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
-  const booking = allBookings.find(b => b.id === bookingId);
+  const booking = allBookings.find(b => String(b.id) === String(bookingId));
   if (!booking) return;
 
   const receiptContent = `
@@ -3957,7 +4660,7 @@ if (currentPage === 'rebook.html') {
           slotsContainer.innerHTML = '<p style="color:red;">Daily limit reached. No slots available.</p>';
           rebookBtn.disabled = true;
         } else {
-          rebookBtn.disabled = false;
+          rebookBtn.disabled = (localStorage.getItem('bookingsPaused') === 'true');
           renderRebookSlots();
         }
       } else {
@@ -3965,6 +4668,20 @@ if (currentPage === 'rebook.html') {
         rebookBtn.disabled = true;
       }
     });
+
+    window.refreshRebookSlots = () => {
+      if (!dateInput.value) return;
+      const selectedSlot = document.querySelector('.slot-card.selected');
+      const selectedTime = selectedSlot ? selectedSlot.querySelector('strong')?.textContent : null;
+      dateInput.dispatchEvent(new Event('change'));
+      if (selectedTime) {
+        const cards = Array.from(document.querySelectorAll('#rebook-slots-container .slot-card'));
+        const reSelected = cards.find(c => c.querySelector('strong')?.textContent === selectedTime);
+        if (reSelected && !reSelected.classList.contains('disabled')) {
+          reSelected.classList.add('selected');
+        }
+      }
+    };
 
     rebookBtn.addEventListener('click', async () => {
       if (localStorage.getItem('bookingsPaused') === 'true') {
@@ -4003,7 +4720,10 @@ if (currentPage === 'rebook.html') {
         type: 'rebooked',
         age: userData.age || 35,
         district: userData.district || 'Hyderabad',
-        family_members: userData.family_members || 3
+        family_members: userData.family_members || 3,
+        selectedItems: existingOnDate && Array.isArray(existingOnDate.selectedItems) && existingOnDate.selectedItems.length > 0
+          ? existingOnDate.selectedItems
+          : ['rice', 'wheat', 'sugar', 'oil', 'dal', 'salt', 'soap']
       };
 
       try {
@@ -4053,8 +4773,14 @@ window.adminExportPDF = function () {
     return alert('No transactions found for today to export.');
   }
 
+  if (!window.jspdf || typeof window.jspdf.jsPDF !== 'function') {
+    return alert('PDF export library failed to load. Please check your internet connection and refresh.');
+  }
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF();
+  if (typeof doc.autoTable !== 'function') {
+    return alert('PDF table plugin failed to load. Please refresh and try again.');
+  }
 
   doc.text(`Daily Ration Booking Report - ${today}`, 14, 15);
 
@@ -4093,6 +4819,10 @@ window.adminExportExcel = function () {
 
   if (todayBookings.length === 0) {
     return alert('No transactions found for today to export.');
+  }
+
+  if (typeof XLSX === 'undefined' || !XLSX.utils) {
+    return alert('Excel export library failed to load. Please check your internet connection and refresh.');
   }
 
   const formattedData = todayBookings.map(b => ({
@@ -4233,7 +4963,7 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 window.startVoiceRecognition = function () {
-  if (!('webkitSpeechRecognition' in window) && !('speechRecognition' in window)) {
+  if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
     alert("Speech recognition is not supported in your browser. Try Chrome.");
     return;
   }
@@ -4243,8 +4973,10 @@ window.startVoiceRecognition = function () {
   recognition.interimResults = false;
 
   const micBtn = document.querySelector('button[onclick="startVoiceRecognition()"]');
-  micBtn.textContent = '🛑';
-  micBtn.style.background = 'var(--danger)';
+  if (micBtn) {
+    micBtn.textContent = '🛑';
+    micBtn.style.background = 'var(--danger)';
+  }
 
   recognition.onresult = (event) => {
     const transcript = event.results[0][0].transcript;
@@ -4456,7 +5188,7 @@ window.downloadDigitalPassCard = function (qrContainerId, passData) {
     drawRoundedRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 16);
     ctx.fill();
 
-    // 6. Draw QR Code
+    // 6. Draw QR Code cleanly without blurring finder squares
     const qrContainer = document.getElementById(qrContainerId);
     if (qrContainer) {
       const qrCanvas = qrContainer.querySelector('canvas');
@@ -4464,6 +5196,7 @@ window.downloadDigitalPassCard = function (qrContainerId, passData) {
       const qrPad = 16;
       const targetSize = qrBoxSize - (qrPad * 2);
       let drewQr = false;
+      ctx.imageSmoothingEnabled = false;
       if (qrCanvas) {
         try {
           ctx.drawImage(qrCanvas, qrBoxX + qrPad, qrBoxY + qrPad, targetSize, targetSize);
@@ -4476,6 +5209,7 @@ window.downloadDigitalPassCard = function (qrContainerId, passData) {
           drewQr = true;
         } catch (_) {}
       }
+      ctx.imageSmoothingEnabled = true;
     }
 
     // 7. Details Table
@@ -4577,6 +5311,7 @@ window.showDigitalPassModal = function (booking, user) {
   const passFamily = userData.family_members || (userData.family ? userData.family.length : (booking.family_members || 3));
   const passSlot = booking.date && booking.time ? `${booking.date} (${booking.time})` : '';
 
+  const bookingStatusText = booking.status ? String(booking.status).toUpperCase() : 'VERIFIED';
   const passData = {
     name: passName,
     category: passCategory,
@@ -4584,7 +5319,7 @@ window.showDigitalPassModal = function (booking, user) {
     familyMembers: passFamily,
     slot: passSlot,
     bookingId: booking.id,
-    status: 'VERIFIED'
+    status: bookingStatusText === 'COLLECTED' ? 'COLLECTED' : 'VERIFIED'
   };
 
   // Sanitize helper to avoid multibyte Unicode / en-dash / emoji overflow in QR generator
@@ -4609,6 +5344,7 @@ window.showDigitalPassModal = function (booking, user) {
 
   const overlay = document.createElement('div');
   overlay.id = 'digital-pass-overlay';
+  overlay.dataset.bookingId = cleanId;
   overlay.style.position = 'fixed';
   overlay.style.top = '0';
   overlay.style.left = '0';
@@ -4656,7 +5392,7 @@ window.showDigitalPassModal = function (booking, user) {
           </div>
           <div class="details-row" style="display: flex; justify-content: space-between; margin-bottom: 0.6rem; border-bottom: 1px solid rgba(255, 255, 255, 0.15); padding-bottom: 0.5rem; font-size: 0.95rem;">
             <span style="opacity: 0.85;">Status</span>
-            <strong style="color: #4ade80; font-weight: 800; letter-spacing: 0.5px;">VERIFIED</strong>
+            <strong id="pass-status-val" style="color: #4ade80; font-weight: 800; letter-spacing: 0.5px;">${escapeHtml(passData.status)}</strong>
           </div>
           ${passSlot ? `
           <div class="details-row" style="display: flex; justify-content: space-between; padding-top: 0.2rem; font-size: 0.92rem; border-bottom: none;">
@@ -4717,9 +5453,9 @@ window.showDigitalPassModal = function (booking, user) {
     }
   }
 
-  // Tier 3: If client-side QRCode library is missing or failed, render online QR image
+  // Tier 3: If client-side QRCode library is missing or failed, render online QR image with CORS enabled
   if (!qrRendered && qrContainer) {
-    qrContainer.innerHTML = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(qrPayload)}" style="width:160px; height:160px; display:block; margin:auto;" alt="QR Code">`;
+    qrContainer.innerHTML = `<img crossorigin="anonymous" src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(qrPayload)}" style="width:160px; height:160px; display:block; margin:auto;" alt="QR Code">`;
   }
 
   // Handle Back / Close buttons
@@ -4871,8 +5607,8 @@ window.closeSpotRegistrationModal = function () {
 window.verifySpotRation = async function () {
   const rationCard = document.getElementById('spot-ration-card').value.trim();
 
-  if (rationCard.length < 10) {
-    alert("Please enter a valid Ration Card number");
+  if (!/^\d{12}$/.test(rationCard)) {
+    alert("Please enter a valid 12-digit Ration Card number");
     return;
   }
 
@@ -4946,7 +5682,7 @@ window.startSpotBiometricScan = function () {
           bar.style.width = progress + '%';
 
           const lang = localStorage.getItem('language') || 'en';
-          const spoofActive = translations[lang].antiSpoofing || "Anti-Spoofing ACTIVE";
+          const spoofActive = (translations[lang] || translations.en || {}).antiSpoofing || "Anti-Spoofing ACTIVE";
 
           if (progress >= 30 && progress < 60) {
             status.innerHTML = `<span style="color: #4f46e5; font-weight: bold; font-size: 0.8rem;">🛡️ ${spoofActive}</span><br>Analyzing Liveness...`;
@@ -4977,7 +5713,7 @@ window.submitSpotRegistration = async function () {
   const rationCard = document.getElementById('spot-ration-card').value.trim();
   const now = new Date();
   const dateStr = getLocalISODate(now);
-  const timeStr = now.getHours() + ":" + String(now.getMinutes()).padStart(2, '0');
+  const timeStr = String(now.getHours()).padStart(2, '0') + ":" + String(now.getMinutes()).padStart(2, '0');
 
   // Booking data
   const selectedItems = Array.from(document.querySelectorAll('input[name="spot-items"]:checked')).map(el => el.value);

@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Digital Ration Wallet</title>
     <link rel="stylesheet" href="css/style.css">
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
     <style>
         .wallet-card {
             background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
@@ -98,7 +99,7 @@
     <script src="config.js"></script>
     <script src="qrcode.min.js"></script>
     <script src="translations.js"></script>
-    <script src="main.js?v=pass_v4"></script>
+    <script src="main.js?v=pass_v5"></script>
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             const user = JSON.parse(localStorage.getItem('user'));
@@ -107,66 +108,97 @@
                 return;
             }
 
-            const userData = JSON.parse(localStorage.getItem('userData_' + user.rationCard)) || {};
-            const rawCat = (userData.category || 'PHH').replace(/\s*Holder/i, '').trim();
-            const passCategory = rawCat || 'PHH';
-            const passName = userData.name || user.name;
-            const passCardNum = user.rationCard;
-            const passFamily = userData.family_members || (userData.family ? userData.family.length : '3');
+            let activePassData = null;
 
-            document.getElementById('wallet-name').textContent = passName;
-            document.getElementById('wallet-category').textContent = passCategory + ' Holder';
-            document.getElementById('wallet-card-num').textContent = passCardNum;
-            document.getElementById('wallet-family').textContent = passFamily + ' Members';
+            window.renderWalletPass = function () {
+                const userData = JSON.parse(localStorage.getItem('userData_' + user.rationCard)) || {};
+                const allBookings = JSON.parse(localStorage.getItem('bookings') || '[]');
+                const myBookings = allBookings.filter(b => b && String(b.rationCard) === String(user.rationCard));
+                const latestBooking = myBookings.find(b => ['booked', 'confirmed', 'active', 'rebooked', 'rescheduled'].includes(String(b.status || '').toLowerCase())) || myBookings[0] || null;
 
-            const passData = {
-                name: passName,
-                category: passCategory,
-                rationCard: passCardNum,
-                familyMembers: passFamily,
-                status: 'VERIFIED'
-            };
+                const rawCat = (userData.category || (latestBooking && latestBooking.predictedCardType) || 'PHH').replace(/\s*Holder/i, '').trim();
+                const passCategory = rawCat || 'PHH';
+                const passName = userData.name || user.name;
+                const passCardNum = user.rationCard;
+                const passFamily = userData.family_members || (userData.family ? userData.family.length : (latestBooking && latestBooking.family_members) || '3');
+                const statusLabel = latestBooking ? String(latestBooking.status || 'VERIFIED').toUpperCase() : 'VERIFIED';
 
-            const payload = JSON.stringify({
-                rationCard: user.rationCard,
-                name: passName,
-                category: passCategory
-            });
+                document.getElementById('wallet-name').textContent = passName;
+                document.getElementById('wallet-category').textContent = passCategory + ' Holder';
+                document.getElementById('wallet-card-num').textContent = passCardNum;
+                document.getElementById('wallet-family').textContent = passFamily + ' Members';
+                const statusEl = document.getElementById('wallet-status');
+                if (statusEl) {
+                    statusEl.textContent = statusLabel;
+                    statusEl.style.color = statusLabel === 'COLLECTED' ? '#4ade80' : '#ffffff';
+                }
 
-            const qrContainer = document.getElementById('wallet-qr');
-            qrContainer.innerHTML = '';
+                activePassData = {
+                    name: passName,
+                    category: passCategory,
+                    rationCard: passCardNum,
+                    familyMembers: passFamily,
+                    slot: latestBooking && latestBooking.date && latestBooking.time ? `${latestBooking.date} (${latestBooking.time})` : '',
+                    bookingId: latestBooking ? latestBooking.id : undefined,
+                    status: statusLabel
+                };
 
-            if (typeof QRCode !== 'undefined') {
-                try {
-                    new QRCode(qrContainer, {
-                        text: payload,
-                        width: 160,
-                        height: 160,
-                        colorDark: '#000000',
-                        colorLight: '#ffffff',
-                        correctLevel: QRCode.CorrectLevel.M
-                    });
-                } catch (qrErr) {
-                    console.warn('Wallet QR error, falling back:', qrErr);
+                const payload = JSON.stringify({
+                    ...(latestBooking && latestBooking.id ? { id: String(latestBooking.id) } : {}),
+                    card: user.rationCard,
+                    rationCard: user.rationCard,
+                    name: passName,
+                    cat: passCategory
+                });
+
+                const qrContainer = document.getElementById('wallet-qr');
+                qrContainer.innerHTML = '';
+
+                let qrRendered = false;
+                if (typeof QRCode !== 'undefined') {
+                    try {
+                        new QRCode(qrContainer, {
+                            text: payload,
+                            width: 160,
+                            height: 160,
+                            colorDark: '#000000',
+                            colorLight: '#ffffff',
+                            correctLevel: QRCode.CorrectLevel.M
+                        });
+                        qrRendered = true;
+                    } catch (qrErr) {
+                        console.warn('Wallet QR Tier 1 overflow, trying compact fallback:', qrErr);
+                        try {
+                            qrContainer.innerHTML = '';
+                            new QRCode(qrContainer, {
+                                text: String((latestBooking && latestBooking.id) || user.rationCard),
+                                width: 160,
+                                height: 160,
+                                colorDark: '#000000',
+                                colorLight: '#ffffff',
+                                correctLevel: QRCode.CorrectLevel.L
+                            });
+                            qrRendered = true;
+                        } catch (_) {}
+                    }
+                }
+                if (!qrRendered) {
                     const img = document.createElement('img');
+                    img.crossOrigin = 'anonymous';
                     img.src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(payload)}`;
                     img.alt = 'QR';
                     img.style.maxWidth = '100%';
                     qrContainer.appendChild(img);
                 }
-            } else {
-                const img = document.createElement('img');
-                img.src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(payload)}`;
-                img.alt = 'QR';
-                img.style.maxWidth = '100%';
-                qrContainer.appendChild(img);
-            }
+            };
+
+            window.renderWalletPass();
 
             const downloadBtn = document.getElementById('wallet-download-btn');
             if (downloadBtn) {
                 downloadBtn.addEventListener('click', () => {
-                    if (typeof window.downloadDigitalPassCard === 'function') {
-                        window.downloadDigitalPassCard('wallet-qr', passData);
+                    if (typeof window.downloadDigitalPassCard === 'function' && activePassData) {
+                        window.downloadDigitalPassCard('wallet-qr', activePassData);
                     } else {
                         window.print();
                     }

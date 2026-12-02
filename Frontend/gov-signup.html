@@ -106,29 +106,26 @@
 <body>
   <div class="login-card">
     <div class="logo-icon">🏛️</div>
-    <h2>Government Registration</h2>
-    <p class="subtitle">Register your official account</p>
+    <h2>Government One-Time Registration</h2>
+    <p class="subtitle">Register once with your real official or personal email</p>
 
+    <div id="status-msg" style="color: #065f46; background: #d1fae5; padding: 12px; border-radius: 8px; margin-bottom: 15px; font-size: 0.88rem; display: none; font-weight: 500;"></div>
     <div id="error-msg">Email is already registered!</div>
 
     <form id="gov-signup-form">
       <div class="form-group">
         <label for="gov-name">Full Name / Department</label>
-        <input type="text" id="gov-name" placeholder="e.g. Civil Supplies Head" required>
+        <input type="text" id="gov-name" placeholder="e.g. Civil Supplies Head" autocomplete="name" required>
       </div>
       <div class="form-group">
-        <label for="gov-email">Official Email</label>
-        <input type="email" id="gov-email" placeholder="official@gov.in" required>
+        <label for="gov-email">Official / Real Email</label>
+        <input type="email" id="gov-email" placeholder="officer@gov.in or your@gmail.com" autocomplete="email" required>
       </div>
       <div class="form-group">
         <label for="gov-password">Secure Password</label>
-        <input type="password" id="gov-password" placeholder="••••••••" required>
+        <input type="password" id="gov-password" placeholder="Min 6 characters" autocomplete="new-password" minlength="6" required>
       </div>
-      <div class="form-group">
-        <label for="gov-invite-code">Invite Code <span style="font-weight:400;color:#64748b;font-size:0.8rem;">(Required in production)</span></label>
-        <input type="password" id="gov-invite-code" placeholder="Enter authorization invite code">
-      </div>
-      <button type="submit" class="btn-login">Register Account 📝</button>
+      <button type="submit" id="gov-signup-btn" class="btn-login">Complete One-Time Registration 📝</button>
     </form>
     
     <div style="margin-top: 20px; font-size: 0.9rem; color: #64748b;">
@@ -144,14 +141,61 @@
       ? window.resolveSmartPdsBackendUrl()
       : (window.location.protocol === 'file:' ? 'http://localhost:5000' : window.location.origin);
 
+    function isGovTokenValid(token) {
+      if (!token || typeof token !== 'string' || token.split('.').length !== 3) return false;
+      try {
+        const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+        return Boolean(payload.exp && payload.exp > Math.floor(Date.now() / 1000) && payload.role === 'gov');
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function isValidRealEmail(email) {
+      return Boolean(email && email.length <= 254 && !email.includes('..') && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email));
+    }
+
+    if (localStorage.getItem('govLoggedIn') === 'true' && isGovTokenValid(localStorage.getItem('govToken') || '')) {
+      window.location.href = 'gov.html';
+    }
+
+    (function initGovSignupPage() {
+      const statusMsg = document.getElementById('status-msg');
+      const form = document.getElementById('gov-signup-form');
+
+      fetch(`${BACKEND_URL}/api/auth/status`)
+        .then(r => r.ok ? r.json() : null)
+        .then(status => {
+          if (!status || !status.gov) return;
+          if (status.gov.registered) {
+            localStorage.setItem('govOneTimeSignupDone', 'true');
+            if (statusMsg) {
+              statusMsg.innerHTML = '✅ One-time registration is already complete! <a href="gov-login.html" style="color:#047857;font-weight:700;text-decoration:underline;">Go to Login →</a>';
+              statusMsg.style.display = 'block';
+            }
+            if (!status.gov.openSignup && form) {
+              form.style.display = 'none';
+            }
+          }
+        })
+        .catch(() => {});
+    })();
+
     document.getElementById('gov-signup-form').addEventListener('submit', async function(e) {
       e.preventDefault();
       const name = document.getElementById('gov-name').value.trim();
       const email = document.getElementById('gov-email').value.trim().toLowerCase();
       const password = document.getElementById('gov-password').value;
-      const inviteCode = (document.getElementById('gov-invite-code')?.value || '').trim();
       const errorMsg = document.getElementById('error-msg');
+      const statusMsg = document.getElementById('status-msg');
+      const signupBtn = document.getElementById('gov-signup-btn');
       errorMsg.style.display = 'none';
+
+      if (!isValidRealEmail(email)) {
+        errorMsg.textContent = 'Please enter a valid real email address.';
+        errorMsg.style.display = 'block';
+        return;
+      }
 
       if (password.length < 6) {
         errorMsg.textContent = 'Password must be at least 6 characters.';
@@ -159,23 +203,55 @@
         return;
       }
 
+      const origText = signupBtn ? signupBtn.textContent : '';
+      if (signupBtn) {
+        signupBtn.disabled = true;
+        signupBtn.textContent = 'Creating account...';
+      }
+
       try {
         const res = await fetch(`${BACKEND_URL}/api/auth/gov/signup`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, email, password, ...(inviteCode ? { inviteCode } : {}) })
+          body: JSON.stringify({ name, email, password, rememberMe: true })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
+          if (res.status === 409) {
+            localStorage.setItem('govRegisteredEmail', email);
+            localStorage.setItem('govOneTimeSignupDone', 'true');
+            if (statusMsg) {
+              statusMsg.innerHTML = '✅ This email is already registered (one-time signup done). Redirecting to <a href="gov-login.html?registeredEmail=' + encodeURIComponent(email) + '" style="color:#047857;font-weight:700;text-decoration:underline;">Government Login →</a>';
+              statusMsg.style.display = 'block';
+            }
+            setTimeout(() => {
+              window.location.href = `gov-login.html?registeredEmail=${encodeURIComponent(email)}`;
+            }, 1200);
+            return;
+          }
           errorMsg.textContent = data.error || 'Registration failed.';
           errorMsg.style.display = 'block';
           return;
         }
-        alert('Registration successful! Please login with your credentials.');
-        window.location.href = 'gov-login.html';
+
+        localStorage.setItem('govRegisteredEmail', (data.user && data.user.email) || email);
+        localStorage.setItem('govOneTimeSignupDone', 'true');
+        if (data.token) {
+          localStorage.setItem('govToken', data.token);
+          localStorage.setItem('govUser', JSON.stringify(data.user || { name, email, role: 'gov' }));
+          localStorage.setItem('govLoggedIn', 'true');
+          window.location.href = 'gov.html';
+          return;
+        }
+        window.location.href = `gov-login.html?registeredEmail=${encodeURIComponent(email)}`;
       } catch (err) {
         errorMsg.textContent = 'Unable to reach registration server.';
         errorMsg.style.display = 'block';
+      } finally {
+        if (signupBtn) {
+          signupBtn.disabled = false;
+          signupBtn.textContent = origText;
+        }
       }
     });
   </script>

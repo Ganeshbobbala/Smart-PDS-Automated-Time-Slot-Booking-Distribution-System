@@ -106,25 +106,66 @@
 <body>
   <div class="login-card">
     <div class="logo-icon">🏛️</div>
-    <h2>Government Portal</h2>
-    <p class="subtitle">Secure authentication required</p>
+    <h2 id="gov-card-title">Government Portal</h2>
+    <p id="gov-card-subtitle" class="subtitle">Secure authentication required</p>
 
+    <div id="status-msg" style="color: #065f46; background: #d1fae5; padding: 10px; border-radius: 8px; margin-bottom: 15px; font-size: 0.88rem; display: none; font-weight: 500;"></div>
     <div id="error-msg">Invalid email or password.</div>
 
     <form id="gov-login-form">
       <div class="form-group">
-        <label for="gov-email">Official Email</label>
-        <input type="email" id="gov-email" placeholder="admin@gov.in" required>
+        <label for="gov-email">Official / Real Email</label>
+        <input type="email" id="gov-email" placeholder="officer@gov.in or your@gmail.com" autocomplete="email" required>
       </div>
       <div class="form-group">
         <label for="gov-password">Secure Password</label>
-        <input type="password" id="gov-password" placeholder="••••••••" required>
+        <input type="password" id="gov-password" placeholder="••••••••" autocomplete="current-password" required>
       </div>
-      <button type="submit" class="btn-login">Secure Login 🔒</button>
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px; flex-wrap: wrap;">
+        <label style="display: flex; align-items: center; gap: 8px; font-size: 0.88rem; color: #475569; text-align: left; cursor: pointer; margin: 0;">
+          <input type="checkbox" id="gov-remember" checked style="width: auto; margin: 0;">
+          <span>Keep me signed in</span>
+        </label>
+        <a href="#" id="gov-forgot-toggle" style="color: #10b981; font-size: 0.88rem; text-decoration: underline; font-weight: 600;">Forgot Password?</a>
+      </div>
+      <button type="submit" id="gov-login-btn" class="btn-login">Secure Login 🔒</button>
     </form>
+
+    <div id="gov-forgot-section" style="display: none;">
+      <form id="gov-forgot-request-form">
+        <div class="form-group">
+          <label for="gov-forgot-email">Registered Email</label>
+          <input type="email" id="gov-forgot-email" placeholder="officer@gov.in or your@gmail.com" autocomplete="email" required>
+        </div>
+        <button type="submit" id="gov-forgot-send-btn" class="btn-login" style="background: #3b82f6;">Send Verification Code 📧</button>
+      </form>
+
+      <form id="gov-forgot-reset-form" style="display: none;">
+        <div class="form-group">
+          <label for="gov-forgot-otp">6-Digit Verification Code</label>
+          <input type="text" id="gov-forgot-otp" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="Enter 6-digit code" autocomplete="one-time-code" required>
+        </div>
+        <div class="form-group">
+          <label for="gov-forgot-new-password">New Password</label>
+          <input type="password" id="gov-forgot-new-password" placeholder="Min 6 characters" autocomplete="new-password" minlength="6" required>
+        </div>
+        <div class="form-group">
+          <label for="gov-forgot-confirm-password">Confirm New Password</label>
+          <input type="password" id="gov-forgot-confirm-password" placeholder="Confirm new password" autocomplete="new-password" minlength="6" required>
+        </div>
+        <button type="submit" id="gov-forgot-reset-btn" class="btn-login">Reset Password &amp; Login 🔒</button>
+        <div style="margin-top: 12px; font-size: 0.85rem;">
+          <a href="#" id="gov-forgot-resend" style="color: #3b82f6; text-decoration: underline;">Resend verification code</a>
+        </div>
+      </form>
+
+      <div style="margin-top: 16px; font-size: 0.9rem;">
+        <a href="#" id="gov-forgot-back" style="color: #10b981; text-decoration: none; font-weight: bold;">← Back to Login</a>
+      </div>
+    </div>
     
-    <div style="margin-top: 20px; font-size: 0.9rem; color: #64748b;">
-      New Official? <a href="gov-signup.html" style="color: #10b981; text-decoration: none; font-weight: bold;">Register here</a>
+    <div id="gov-signup-prompt" style="margin-top: 20px; font-size: 0.9rem; color: #64748b;">
+      First-time Official? <a href="gov-signup.html" style="color: #10b981; text-decoration: none; font-weight: bold;">One-Time Register here</a>
     </div>
 
     <a href="index.html" class="back-link">← Return to Main Page</a>
@@ -136,34 +177,112 @@
       ? window.resolveSmartPdsBackendUrl()
       : (window.location.protocol === 'file:' ? 'http://localhost:5000' : window.location.origin);
 
-    if (localStorage.getItem('govLoggedIn') === 'true' && localStorage.getItem('govToken')) {
-      window.location.href = 'gov.html';
+    function isGovTokenValid(token) {
+      if (!token || typeof token !== 'string' || token.split('.').length !== 3) return false;
+      try {
+        const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+        return Boolean(payload.exp && payload.exp > Math.floor(Date.now() / 1000) && payload.role === 'gov');
+      } catch (_) {
+        return false;
+      }
     }
+
+    function isValidRealEmail(email) {
+      return Boolean(email && email.length <= 254 && !email.includes('..') && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email));
+    }
+
+    const existingGovToken = localStorage.getItem('govToken') || '';
+    if (localStorage.getItem('govLoggedIn') === 'true' && isGovTokenValid(existingGovToken)) {
+      window.location.href = 'gov.html';
+    } else if (existingGovToken || localStorage.getItem('govLoggedIn')) {
+      localStorage.removeItem('govLoggedIn');
+      localStorage.removeItem('govToken');
+      localStorage.removeItem('govUser');
+    }
+
+    (function initGovLoginPage() {
+      const emailInput = document.getElementById('gov-email');
+      const signupPrompt = document.getElementById('gov-signup-prompt');
+      const statusMsg = document.getElementById('status-msg');
+      const params = new URLSearchParams(window.location.search);
+      const regEmail = params.get('registeredEmail') || localStorage.getItem('govRegisteredEmail') || '';
+      if (emailInput && regEmail) {
+        emailInput.value = regEmail;
+      }
+
+      if (localStorage.getItem('govOneTimeSignupDone') === 'true') {
+        if (signupPrompt) signupPrompt.style.display = 'none';
+        if (statusMsg) {
+          statusMsg.textContent = '✅ One-time registration complete. Sign in with your email and password.';
+          statusMsg.style.display = 'block';
+        }
+      }
+
+      fetch(`${BACKEND_URL}/api/auth/status`)
+        .then(r => r.ok ? r.json() : null)
+        .then(status => {
+          if (!status || !status.gov) return;
+          if (status.gov.registered) {
+            localStorage.setItem('govOneTimeSignupDone', 'true');
+            if (signupPrompt) signupPrompt.style.display = 'none';
+            if (statusMsg) {
+              statusMsg.textContent = '✅ One-time registration complete. Sign in with your email and password.';
+              statusMsg.style.display = 'block';
+            }
+          } else {
+            localStorage.removeItem('govOneTimeSignupDone');
+            if (signupPrompt) signupPrompt.style.display = 'block';
+            if (statusMsg) statusMsg.style.display = 'none';
+          }
+        })
+        .catch(() => {});
+    })();
 
     document.getElementById('gov-login-form').addEventListener('submit', async function(e) {
       e.preventDefault();
       const email = document.getElementById('gov-email').value.trim().toLowerCase();
       const password = document.getElementById('gov-password').value;
+      const rememberMe = document.getElementById('gov-remember') ? document.getElementById('gov-remember').checked : true;
       const errorMsg = document.getElementById('error-msg');
+      const loginBtn = document.getElementById('gov-login-btn');
       errorMsg.style.display = 'none';
+
+      if (!isValidRealEmail(email)) {
+        errorMsg.textContent = 'Please enter a valid real email address.';
+        errorMsg.style.display = 'block';
+        return;
+      }
+
+      const origText = loginBtn ? loginBtn.textContent : '';
+      if (loginBtn) {
+        loginBtn.disabled = true;
+        loginBtn.textContent = 'Signing in...';
+      }
 
       try {
         const res = await fetch(`${BACKEND_URL}/api/auth/gov/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password })
+          body: JSON.stringify({ email, password, rememberMe })
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.token) {
           localStorage.setItem('govToken', data.token);
           localStorage.setItem('govUser', JSON.stringify(data.user || { email, role: 'gov' }));
           localStorage.setItem('govLoggedIn', 'true');
+          localStorage.setItem('govRegisteredEmail', (data.user && data.user.email) || email);
+          localStorage.setItem('govOneTimeSignupDone', 'true');
           window.location.href = 'gov.html';
           return;
         }
         errorMsg.textContent = data.error || 'Invalid email or password.';
       } catch (err) {
         errorMsg.textContent = 'Unable to reach authentication server.';
+      } finally {
+        if (loginBtn) {
+          loginBtn.disabled = false;
+          loginBtn.textContent = origText;
+        }
       }
 
       errorMsg.style.display = 'block';
@@ -171,6 +290,174 @@
       card.style.animation = 'shake 0.4s';
       setTimeout(() => card.style.animation = '', 400);
     });
+
+    (function initGovForgotPassword() {
+      const loginForm = document.getElementById('gov-login-form');
+      const emailInput = document.getElementById('gov-email');
+      const cardTitle = document.getElementById('gov-card-title');
+      const cardSubtitle = document.getElementById('gov-card-subtitle');
+      const signupPrompt = document.getElementById('gov-signup-prompt');
+      const statusMsg = document.getElementById('status-msg');
+      const errorMsg = document.getElementById('error-msg');
+      const forgotToggle = document.getElementById('gov-forgot-toggle');
+      const forgotSection = document.getElementById('gov-forgot-section');
+      const forgotRequestForm = document.getElementById('gov-forgot-request-form');
+      const forgotResetForm = document.getElementById('gov-forgot-reset-form');
+      const forgotEmailInput = document.getElementById('gov-forgot-email');
+      const forgotBack = document.getElementById('gov-forgot-back');
+      const forgotResend = document.getElementById('gov-forgot-resend');
+      const forgotSendBtn = document.getElementById('gov-forgot-send-btn');
+      const forgotResetBtn = document.getElementById('gov-forgot-reset-btn');
+      let govResetToken = '';
+      let govResetEmail = '';
+
+      function showError(msg) {
+        errorMsg.textContent = msg;
+        errorMsg.style.display = 'block';
+      }
+
+      function showForgotMode(enabled) {
+        errorMsg.style.display = 'none';
+        statusMsg.style.display = 'none';
+        if (enabled) {
+          loginForm.style.display = 'none';
+          signupPrompt.style.display = 'none';
+          forgotSection.style.display = 'block';
+          forgotRequestForm.style.display = 'block';
+          forgotResetForm.style.display = 'none';
+          cardTitle.textContent = 'Reset Password';
+          cardSubtitle.textContent = 'Verify your registered email to set a new password';
+          if (emailInput && emailInput.value.trim()) {
+            forgotEmailInput.value = emailInput.value.trim();
+          }
+        } else {
+          forgotSection.style.display = 'none';
+          loginForm.style.display = 'block';
+          cardTitle.textContent = 'Government Portal';
+          cardSubtitle.textContent = 'Secure authentication required';
+          if (localStorage.getItem('govOneTimeSignupDone') === 'true') {
+            signupPrompt.style.display = 'none';
+            statusMsg.textContent = '✅ One-time registration complete. Sign in with your email and password.';
+            statusMsg.style.display = 'block';
+          } else {
+            signupPrompt.style.display = 'block';
+          }
+        }
+      }
+
+      async function requestGovResetCode(targetEmail) {
+        errorMsg.style.display = 'none';
+        statusMsg.style.display = 'none';
+        if (!isValidRealEmail(targetEmail)) {
+          showError('Please enter a valid registered email address.');
+          return;
+        }
+
+        const origText = forgotSendBtn.textContent;
+        forgotSendBtn.disabled = true;
+        forgotSendBtn.textContent = 'Sending code...';
+
+        try {
+          const res = await fetch(`${BACKEND_URL}/api/auth/gov/forgot-password`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: targetEmail })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.resetToken) {
+            showError(data.error || 'Unable to send verification code.');
+            return;
+          }
+          govResetToken = data.resetToken;
+          govResetEmail = targetEmail;
+          forgotRequestForm.style.display = 'none';
+          forgotResetForm.style.display = 'block';
+          statusMsg.textContent = data.devOtp
+            ? `✅ Dev mode verification code for ${targetEmail}: ${data.devOtp}`
+            : `✅ A 6-digit verification code has been sent to ${targetEmail}.`;
+          statusMsg.style.display = 'block';
+        } catch (err) {
+          showError('Unable to reach server for password reset.');
+        } finally {
+          forgotSendBtn.disabled = false;
+          forgotSendBtn.textContent = origText;
+        }
+      }
+
+      forgotToggle.addEventListener('click', (e) => {
+        e.preventDefault();
+        showForgotMode(true);
+      });
+      forgotBack.addEventListener('click', (e) => {
+        e.preventDefault();
+        showForgotMode(false);
+      });
+      forgotResend.addEventListener('click', (e) => {
+        e.preventDefault();
+        const email = (forgotEmailInput.value || govResetEmail).trim().toLowerCase();
+        requestGovResetCode(email);
+      });
+      forgotRequestForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        requestGovResetCode(forgotEmailInput.value.trim().toLowerCase());
+      });
+      forgotResetForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        errorMsg.style.display = 'none';
+
+        const otp = document.getElementById('gov-forgot-otp').value.trim();
+        const newPassword = document.getElementById('gov-forgot-new-password').value;
+        const confirmPassword = document.getElementById('gov-forgot-confirm-password').value;
+
+        if (!/^\d{6}$/.test(otp)) {
+          showError('Please enter the 6-digit verification code.');
+          return;
+        }
+        if (newPassword.length < 6) {
+          showError('New password must be at least 6 characters.');
+          return;
+        }
+        if (newPassword !== confirmPassword) {
+          showError('Passwords do not match. Please re-enter.');
+          return;
+        }
+
+        const origText = forgotResetBtn.textContent;
+        forgotResetBtn.disabled = true;
+        forgotResetBtn.textContent = 'Updating password...';
+
+        try {
+          const res = await fetch(`${BACKEND_URL}/api/auth/gov/reset-password`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: govResetEmail,
+              otp,
+              resetToken: govResetToken,
+              newPassword,
+              rememberMe: true
+            })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.token) {
+            showError(data.error || 'Failed to reset password.');
+            return;
+          }
+          const savedEmail = (data.user && data.user.email) || govResetEmail;
+          localStorage.setItem('govToken', data.token);
+          localStorage.setItem('govUser', JSON.stringify(data.user || { email: savedEmail, role: 'gov' }));
+          localStorage.setItem('govLoggedIn', 'true');
+          localStorage.setItem('govRegisteredEmail', savedEmail);
+          localStorage.setItem('govOneTimeSignupDone', 'true');
+          window.location.href = 'gov.html';
+        } catch (err) {
+          showError('Unable to reach server to reset password.');
+        } finally {
+          forgotResetBtn.disabled = false;
+          forgotResetBtn.textContent = origText;
+        }
+      });
+    })();
   </script>
   <style>
     @keyframes shake {

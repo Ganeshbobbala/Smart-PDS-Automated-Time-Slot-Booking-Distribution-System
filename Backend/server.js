@@ -10,8 +10,10 @@ const crypto = require('crypto');
 const axios = require('axios');
 const { createClient } = require('@supabase/supabase-js');
 const smsService = require('./smsService');
+const { sendPasswordResetEmail } = require('./emailService');
 const {
     getAuthSecret,
+    isValidEmail,
     verifyPassword,
     timingSafeStringEqual,
     signToken,
@@ -28,6 +30,16 @@ const ACTIVE_BOOKING_STATUSES = ['booked', 'confirmed', 'active', 'rebooked', 'r
 const ALLOWED_BOOKING_STATUSES = ['booked', 'confirmed', 'active', 'rebooked', 'rescheduled', 'collected', 'cancelled', 'expired'];
 const DAILY_BOOKING_LIMIT = Math.max(1, Number(process.env.DAILY_BOOKING_LIMIT) || 200);
 const SLOT_CAPACITY = Math.max(1, Number(process.env.SLOT_CAPACITY) || 30);
+
+const DEV_MOCK_USERS = {
+    '231234567890': { rationCard: '231234567890', name: 'Ganesh', family_members: 4, district: 'Vijayawada', monthly_income: 4500, category: 'BPL (White)', age: 42 },
+    '214785236985': { rationCard: '214785236985', name: 'Srinu', family_members: 5, district: 'Guntur', monthly_income: 3800, category: 'BPL (White)', age: 38 },
+    '258741369258': { rationCard: '258741369258', name: 'Kiran', family_members: 3, district: 'Ongole', monthly_income: 52000, category: 'APL (RED)', age: 55 },
+    '241478529632': { rationCard: '241478529632', name: 'Vamsi', family_members: 4, district: 'Addanki', monthly_income: 4000, category: 'BPL (White)', age: 30 },
+    '269631478965': { rationCard: '269631478965', name: 'Bhanu', family_members: 4, district: 'Komminenivaripalem', monthly_income: 45000, category: 'APL (RED)', age: 47 },
+    '314159265358': { rationCard: '314159265358', name: 'Ramesh', family_members: 2, district: 'Tirupati', monthly_income: 60000, category: 'APL (RED)', age: 60 },
+    '271828182845': { rationCard: '271828182845', name: 'Lakshmi', family_members: 6, district: 'Kurnool', monthly_income: 3000, category: 'AAY (Blue)', age: 35 }
+};
 
 let idCounter = 0;
 function generateNumericId() {
@@ -98,8 +110,8 @@ function parseAllowedOrigins() {
 function isOriginAllowed(origin, allowedList, requestOrigin = null) {
     if (!origin) return true; // Same-origin / server-to-server / curl
     if (requestOrigin && origin === requestOrigin) return true;
-    if (allowedList.length > 0) {
-        return allowedList.includes(origin);
+    if (allowedList.length > 0 && allowedList.includes(origin)) {
+        return true;
     }
     if (process.env.NODE_ENV !== 'production') {
         return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
@@ -155,6 +167,7 @@ function createApp(options = {}) {
 
     const supabase = options.supabase || createClient(supabaseUrl, supabaseKey);
     const accountStore = createAccountStore(supabase);
+    const resetMailer = options.sendPasswordResetEmail || sendPasswordResetEmail;
     const allowedOrigins = parseAllowedOrigins();
 
     const app = express();
@@ -242,6 +255,10 @@ function createApp(options = {}) {
 
     // Deduplicate queue SMS updates across token advances
     const lastNotifiedQueuePos = new Map();
+
+    // Track single-use and failed password reset tokens
+    const usedResetTokens = new Set();
+    const resetAttemptCounts = new Map();
 
     let currentServingToken = 10;
     let bookingsPaused = Boolean(options.initialBookingsPaused);
@@ -433,13 +450,19 @@ function createApp(options = {}) {
         return res.status(200).json({ success: true, paused: bookingsPaused });
     });
 
-    function isOperatorSignupAuthorized(role, req) {
+    async function isOperatorSignupAuthorized(role, req) {
         const authHeader = req.headers && req.headers.authorization;
         if (authHeader && typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
             const caller = verifyToken(authHeader.slice(7).trim());
             if (caller && caller.role === role) {
                 return true;
             }
+        }
+
+        // Allow one-time initial setup when no operator account exists yet for this role
+        const hasExisting = await accountStore.hasPersistedAccount(role);
+        if (!hasExisting) {
+            return true;
         }
 
         const expectedInvite = role === 'admin'
@@ -458,25 +481,56 @@ function createApp(options = {}) {
     }
 
     // ---------- AUTHENTICATION ROUTES ----------
+    app.get('/api/auth/status', async (req, res) => {
+        try {
+            const [adminRegistered, govRegistered] = await Promise.all([
+                accountStore.hasPersistedAccount('admin'),
+                accountStore.hasPersistedAccount('gov')
+            ]);
+            const buildRoleStatus = (role, registered) => {
+                const expectedInvite = role === 'admin'
+                    ? (process.env.ADMIN_INVITE_CODE || '').trim()
+                    : (process.env.GOV_INVITE_CODE || '').trim();
+                const isProd = process.env.NODE_ENV === 'production';
+                const publicAfterBootstrap = expectedInvite
+                    ? false
+                    : (!isProd || process.env.ALLOW_PUBLIC_OPERATOR_SIGNUP === 'true');
+                return {
+                    registered,
+                    openSignup: !registered || publicAfterBootstrap,
+                    requiresInvite: registered && Boolean(expectedInvite)
+                };
+            };
+            return res.status(200).json({
+                admin: buildRoleStatus('admin', adminRegistered),
+                gov: buildRoleStatus('gov', govRegistered)
+            });
+        } catch (err) {
+            return res.status(500).json({ error: 'Unable to check registration status.' });
+        }
+    });
+
     function handleOperatorAuth(role) {
         const signup = async (req, res) => {
             try {
-                if (!isOperatorSignupAuthorized(role, req)) {
+                if (!(await isOperatorSignupAuthorized(role, req))) {
                     return res.status(403).json({
-                        error: 'Operator registration requires a valid invite code or existing operator authorization.'
+                        error: 'One-time operator signup is already completed. Please log in with your registered account.'
                     });
                 }
 
-                const email = String(req.body.email || '').trim().toLowerCase();
-                const password = String(req.body.password || '');
-                const name = String(req.body.name || email.split('@')[0] || 'Operator').trim();
+                const email = String((req.body && req.body.email) || '').trim().toLowerCase();
+                const password = String((req.body && req.body.password) || '');
+                const name = String((req.body && req.body.name) || email.split('@')[0] || 'Operator').trim();
 
-                if (!email || !email.includes('@') || password.length < 6) {
-                    return res.status(400).json({ error: 'Valid email and password (minimum 6 characters) are required.' });
+                if (!isValidEmail(email) || password.length < 6) {
+                    return res.status(400).json({ error: 'A valid real email address and password (minimum 6 characters) are required.' });
                 }
 
                 const created = await accountStore.createAccount({ email, name, role, password });
-                return res.status(201).json({ success: true, user: created });
+                const ttlSeconds = (req.body && req.body.rememberMe === false) ? 60 * 60 * 12 : 60 * 60 * 24 * 30;
+                const token = signToken({ sub: created.email, email: created.email, name: created.name, role }, ttlSeconds);
+                return res.status(201).json({ success: true, token, user: created });
             } catch (err) {
                 return res.status(err.status || 500).json({ error: err.message || 'Signup failed' });
             }
@@ -484,8 +538,8 @@ function createApp(options = {}) {
 
         const login = async (req, res) => {
             try {
-                const email = String(req.body.email || '').trim().toLowerCase();
-                const password = String(req.body.password || '');
+                const email = String((req.body && req.body.email) || '').trim().toLowerCase();
+                const password = String((req.body && req.body.password) || '');
 
                 if (!email || !password) {
                     return res.status(400).json({ error: 'Email and password are required.' });
@@ -493,10 +547,11 @@ function createApp(options = {}) {
 
                 const account = await accountStore.findAccount(email, role);
                 if (!account || !verifyPassword(password, account.password_hash)) {
-                    return res.status(401).json({ error: 'Invalid credentials.' });
+                    return res.status(401).json({ error: 'Invalid email or password.' });
                 }
 
-                const token = signToken({ sub: account.email, email: account.email, name: account.name, role });
+                const ttlSeconds = (req.body && req.body.rememberMe === false) ? 60 * 60 * 12 : 60 * 60 * 24 * 30;
+                const token = signToken({ sub: account.email, email: account.email, name: account.name, role }, ttlSeconds);
                 return res.status(200).json({
                     success: true,
                     token,
@@ -507,15 +562,134 @@ function createApp(options = {}) {
             }
         };
 
-        return { signup, login };
+        const forgotPassword = async (req, res) => {
+            try {
+                const email = String((req.body && req.body.email) || '').trim().toLowerCase();
+                if (!isValidEmail(email)) {
+                    return res.status(400).json({ error: 'Please enter a valid registered email address.' });
+                }
+
+                const account = await accountStore.findAccount(email, role);
+                if (!account) {
+                    return res.status(404).json({
+                        error: `No ${role === 'gov' ? 'Government' : 'Admin'} account found with this email.`
+                    });
+                }
+
+                const otp = String(crypto.randomInt(100000, 1000000));
+                const jti = crypto.randomBytes(12).toString('hex');
+                const fp = crypto.createHash('sha256').update(String(account.password_hash)).digest('hex').slice(0, 16);
+                const otpHash = crypto.createHmac('sha256', getAuthSecret()).update(`${role}:${account.email}:${otp}`).digest('hex');
+                const resetToken = signToken({ purpose: 'password-reset', jti, email: account.email, role, fp, otpHash }, 600);
+
+                const delivery = await resetMailer({ to: account.email, name: account.name, role, otp });
+                if (!delivery || !delivery.sent) {
+                    return res.status(503).json({
+                        error: 'Password reset email service is not configured on the server. Set SMTP_USER/SMTP_PASS or RESEND_API_KEY in server environment settings.'
+                    });
+                }
+
+                const responseBody = {
+                    success: true,
+                    delivery: delivery.mode,
+                    resetToken,
+                    message: delivery.mode === 'dev'
+                        ? 'Verification code generated (local dev mode).'
+                        : 'A 6-digit verification code has been sent to your registered email.'
+                };
+                if (delivery.mode === 'dev') {
+                    responseBody.devOtp = otp;
+                }
+                return res.status(200).json(responseBody);
+            } catch (err) {
+                console.error('🔥 Forgot password error:', err && err.message);
+                return res.status(500).json({ error: 'Unable to send password reset code right now.' });
+            }
+        };
+
+        const resetPassword = async (req, res) => {
+            try {
+                const email = String((req.body && req.body.email) || '').trim().toLowerCase();
+                const otp = String((req.body && req.body.otp) || '').trim();
+                const resetToken = String((req.body && req.body.resetToken) || '').trim();
+                const newPassword = String((req.body && req.body.newPassword) || '');
+
+                if (!isValidEmail(email)) {
+                    return res.status(400).json({ error: 'Please enter a valid email address.' });
+                }
+                if (!/^\d{6}$/.test(otp) || !resetToken) {
+                    return res.status(400).json({ error: 'A valid 6-digit verification code is required.' });
+                }
+                if (newPassword.length < 6) {
+                    return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+                }
+
+                const decoded = verifyToken(resetToken);
+                if (!decoded || decoded.purpose !== 'password-reset' || decoded.role !== role || decoded.email !== email || !decoded.jti) {
+                    return res.status(400).json({ error: 'Reset session is invalid or expired. Please request a new code.' });
+                }
+
+                if (usedResetTokens.has(decoded.jti)) {
+                    return res.status(400).json({ error: 'This verification code has already been used or invalidated. Please request a new one.' });
+                }
+
+                const account = await accountStore.findAccount(email, role);
+                if (!account) {
+                    return res.status(404).json({ error: 'Account not found.' });
+                }
+
+                const currentFp = crypto.createHash('sha256').update(String(account.password_hash)).digest('hex').slice(0, 16);
+                if (!timingSafeStringEqual(currentFp, String(decoded.fp || ''))) {
+                    return res.status(400).json({ error: 'This reset code is no longer valid. Please request a new one.' });
+                }
+
+                const expectedOtpHash = crypto.createHmac('sha256', getAuthSecret()).update(`${role}:${account.email}:${otp}`).digest('hex');
+                if (!timingSafeStringEqual(expectedOtpHash, String(decoded.otpHash || ''))) {
+                    const attempts = (resetAttemptCounts.get(decoded.jti) || 0) + 1;
+                    resetAttemptCounts.set(decoded.jti, attempts);
+                    if (attempts >= 5) {
+                        usedResetTokens.add(decoded.jti);
+                        resetAttemptCounts.delete(decoded.jti);
+                        return res.status(400).json({ error: 'Too many invalid attempts. Please request a new verification code.' });
+                    }
+                    return res.status(400).json({ error: 'Invalid verification code. Please check the 6-digit code and try again.' });
+                }
+
+                if (usedResetTokens.size > 5000) usedResetTokens.clear();
+                usedResetTokens.add(decoded.jti);
+                resetAttemptCounts.delete(decoded.jti);
+
+                const updated = await accountStore.updateAccountPassword({ email: account.email, role, newPassword });
+                if (!updated) {
+                    return res.status(404).json({ error: 'Account not found.' });
+                }
+
+                const ttlSeconds = (req.body && req.body.rememberMe === false) ? 60 * 60 * 12 : 60 * 60 * 24 * 30;
+                const token = signToken({ sub: updated.email, email: updated.email, name: updated.name, role }, ttlSeconds);
+                return res.status(200).json({
+                    success: true,
+                    token,
+                    user: updated,
+                    message: 'Password reset successfully.'
+                });
+            } catch (err) {
+                return res.status(err.status || 500).json({ error: err.message || 'Unable to reset password.' });
+            }
+        };
+
+        return { signup, login, forgotPassword, resetPassword };
     }
 
     const adminAuth = handleOperatorAuth('admin');
     const govAuth = handleOperatorAuth('gov');
     app.post('/api/auth/admin/signup', strictLimiter, adminAuth.signup);
     app.post('/api/auth/admin/login', strictLimiter, adminAuth.login);
+    app.post('/api/auth/admin/forgot-password', strictLimiter, adminAuth.forgotPassword);
+    app.post('/api/auth/admin/reset-password', strictLimiter, adminAuth.resetPassword);
     app.post('/api/auth/gov/signup', strictLimiter, govAuth.signup);
     app.post('/api/auth/gov/login', strictLimiter, govAuth.login);
+    app.post('/api/auth/gov/forgot-password', strictLimiter, govAuth.forgotPassword);
+    app.post('/api/auth/gov/reset-password', strictLimiter, govAuth.resetPassword);
 
     app.get('/api/auth/me', authenticate, (req, res) => {
         return res.status(200).json({ user: req.user });
@@ -527,16 +701,6 @@ function createApp(options = {}) {
             if (!/^\d{12}$/.test(rationCard)) {
                 return res.status(400).json({ error: 'Ration card number must be exactly 12 digits (numbers only)' });
             }
-
-            const mockUsers = {
-                '231234567890': { rationCard: '231234567890', name: 'Ganesh', family_members: 4, district: 'Vijayawada', monthly_income: 4500, category: 'BPL (White)', age: 42 },
-                '214785236985': { rationCard: '214785236985', name: 'Srinu', family_members: 5, district: 'Guntur', monthly_income: 3800, category: 'BPL (White)', age: 38 },
-                '258741369258': { rationCard: '258741369258', name: 'Kiran', family_members: 3, district: 'Ongole', monthly_income: 52000, category: 'APL (RED)', age: 55 },
-                '241478529632': { rationCard: '241478529632', name: 'Vamsi', family_members: 4, district: 'Addanki', monthly_income: 4000, category: 'BPL (White)', age: 30 },
-                '269631478965': { rationCard: '269631478965', name: 'Bhanu', family_members: 4, district: 'Komminenivaripalem', monthly_income: 45000, category: 'APL (RED)', age: 47 },
-                '314159265358': { rationCard: '314159265358', name: 'Ramesh', family_members: 2, district: 'Tirupati', monthly_income: 60000, category: 'APL (RED)', age: 60 },
-                '271828182845': { rationCard: '271828182845', name: 'Lakshmi', family_members: 6, district: 'Kurnool', monthly_income: 3000, category: 'AAY (Blue)', age: 35 }
-            };
 
             let user = null;
             try {
@@ -552,7 +716,7 @@ function createApp(options = {}) {
             }
 
             if (!user && process.env.NODE_ENV !== 'production') {
-                user = mockUsers[rationCard] || null;
+                user = DEV_MOCK_USERS[rationCard] || null;
             }
 
             if (!user) {
@@ -639,6 +803,119 @@ function createApp(options = {}) {
             return res.status(200).json(data || []);
         } catch (err) {
             return res.status(500).json({ error: 'Internal Server Error' });
+        }
+    });
+
+    app.post('/api/admin/verify-qr', requireRole('admin', 'gov'), async (req, res) => {
+        try {
+            const rawBody = req.body || {};
+            let parsedPayload = {};
+            const rawCode = String(rawBody.code || '').trim();
+            if (rawCode.startsWith('{')) {
+                try {
+                    parsedPayload = JSON.parse(rawCode);
+                } catch (_) {}
+            }
+
+            const candidateId = String(
+                rawBody.bookingId || rawBody.id || parsedPayload.bookingId || parsedPayload.id || (!rawCode.startsWith('{') ? rawCode : '')
+            ).replace(/^#/, '').trim();
+
+            const candidateCard = String(
+                rawBody.rationCard || rawBody.card || parsedPayload.rationCard || parsedPayload.card || ''
+            ).trim();
+            const providedHash = String(rawBody.hash || parsedPayload.hash || '').trim();
+
+            if (!candidateId && !candidateCard) {
+                return res.status(400).json({ error: 'Booking ID or Ration Card number is required to verify QR.' });
+            }
+
+            let booking = null;
+
+            // 1. Direct lookup by numeric booking ID (skip if 12-digit value might be a rationCard unless matched)
+            if (/^\d+$/.test(candidateId)) {
+                const { data: byId, error: byIdErr } = await supabase
+                    .from('Booking')
+                    .select('*')
+                    .eq('id', candidateId)
+                    .maybeSingle();
+                if (!byIdErr && byId) {
+                    booking = byId;
+                }
+            }
+
+            // 2. Fallback lookup by ration card (prefer active bookings before historical ones)
+            const lookupCard = /^\d{12}$/.test(candidateCard)
+                ? candidateCard
+                : (/^\d{12}$/.test(candidateId) ? candidateId : (booking && booking.rationCard) || '');
+
+            if (!booking && lookupCard) {
+                const { data: cardBookings, error: cardErr } = await supabase
+                    .from('Booking')
+                    .select('*')
+                    .eq('rationCard', lookupCard)
+                    .order('created_at', { ascending: false });
+
+                if (!cardErr && Array.isArray(cardBookings) && cardBookings.length > 0) {
+                    booking = cardBookings.find(b => ACTIVE_BOOKING_STATUSES.includes(String(b.status || '').toLowerCase())) || cardBookings[0];
+                }
+            }
+
+            const resolvedCard = (booking && booking.rationCard) || lookupCard;
+            let customerRow = null;
+            if (resolvedCard) {
+                const { data: dbUser, error: userErr } = await supabase
+                    .from('User')
+                    .select('*')
+                    .eq('rationCard', resolvedCard)
+                    .maybeSingle();
+                if (!userErr && dbUser) {
+                    customerRow = dbUser;
+                } else if (process.env.NODE_ENV !== 'production' && DEV_MOCK_USERS[resolvedCard]) {
+                    customerRow = DEV_MOCK_USERS[resolvedCard];
+                }
+            }
+
+            if (!booking && !customerRow) {
+                return res.status(404).json({ error: 'No booking or beneficiary found matching this QR code.' });
+            }
+
+            const mergedProfile = {
+                name: (customerRow && customerRow.name) || (booking && booking.customerName) || parsedPayload.name || 'Beneficiary',
+                rationCard: resolvedCard || 'N/A',
+                phone: (customerRow && customerRow.phone) || (booking && booking.phone) || '0000000000',
+                district: (customerRow && customerRow.district) || 'Hyderabad',
+                category: (customerRow && customerRow.category) || (booking && booking.predictedCardType) || parsedPayload.cat || parsedPayload.category || 'BPL (White)',
+                age: (customerRow && customerRow.age) || 35,
+                family_members: (customerRow && customerRow.family_members) || (booking && booking.family_members) || 4,
+                monthly_income: (customerRow && customerRow.monthly_income) || 15000,
+                gas_connection: (customerRow && customerRow.gas_connection) || 'Yes',
+                status: (customerRow && customerRow.status) || 'Active'
+            };
+            mergedProfile.quota = computeEntitlementQuota(mergedProfile);
+
+            const expectedHash = booking ? calculateHash(booking) : null;
+            const hashAuthentic = Boolean(
+                booking && booking.hash && expectedHash === booking.hash && (!providedHash || providedHash === booking.hash)
+            );
+
+            const bookingStatus = booking ? String(booking.status || 'booked').toLowerCase() : null;
+            const canDistribute = Boolean(booking && ACTIVE_BOOKING_STATUSES.includes(bookingStatus));
+            const statusReason = !booking
+                ? 'Customer verified, but no active slot booking exists for distribution.'
+                : (!canDistribute ? `Booking is already marked as ${String(booking.status).toUpperCase()}.` : null);
+
+            return res.status(200).json({
+                verified: true,
+                hashAuthentic,
+                canDistribute,
+                statusReason,
+                booking,
+                customer: mergedProfile
+            });
+        } catch (err) {
+            console.error('🔥 Verify QR error:', err && err.message);
+            return res.status(500).json({ error: 'Failed to verify QR code.' });
         }
     });
 
@@ -810,7 +1087,7 @@ function createApp(options = {}) {
 
     app.post('/api/update-status', strictLimiter, requireRole('user', 'admin'), async (req, res) => {
         try {
-            const { id, status, date, time, items_taken, family_members, items, hash } = req.body || {};
+            const { id, status, date, time, items_taken, family_members, items, hash, collectorName } = req.body || {};
             if (!id) {
                 return res.status(400).json({ error: 'Booking id is required.' });
             }
@@ -880,13 +1157,19 @@ function createApp(options = {}) {
                     return { httpStatus: 500, body: { error: 'Failed to update booking status' } };
                 }
 
-                emitBookingEvent('status-changed', updatedBooking);
+                const cleanCollectorName = collectorName ? String(collectorName).trim().slice(0, 120) : '';
+                const broadcastBooking = cleanCollectorName
+                    ? { ...updatedBooking, collectorName: cleanCollectorName }
+                    : updatedBooking;
 
+                emitBookingEvent('status-changed', broadcastBooking);
+
+                let latestStock = null;
                 const itemsToDeduct = parseItemsList(items, items_taken !== undefined ? items_taken : existing.items_taken);
                 if (status === 'collected' && itemsToDeduct.length > 0) {
                     const members = Math.max(1, Number(family_members || existing.family_members || 4));
                     try {
-                        const cleanStock = await withStockLock(async () => {
+                        latestStock = await withStockLock(async () => {
                             const currentStock = await fetchOrSeedStockRow();
                             const nextValues = {
                                 rice: Number(currentStock.rice || 0) - (itemsToDeduct.includes('rice') ? members * 5 : 0),
@@ -907,7 +1190,7 @@ function createApp(options = {}) {
                             if (stockErr) throw stockErr;
                             return normalizeStockRow(savedStock);
                         });
-                        io.to('role:admin').to('role:gov').emit('stock-update', cleanStock);
+                        io.to('role:admin').to('role:gov').emit('stock-update', latestStock);
                     } catch (err) {
                         console.error('⚠️ Failed to update database stock dynamically:', err.message);
                     }
@@ -924,7 +1207,12 @@ function createApp(options = {}) {
                         .catch(err => console.error('⚠️ Failed to send queue updates:', err.message));
                 }
 
-                return { httpStatus: 200, body: { success: true, booking: updatedBooking } };
+                return {
+                    httpStatus: 200,
+                    body: latestStock
+                        ? { success: true, booking: broadcastBooking, stock: latestStock }
+                        : { success: true, booking: broadcastBooking }
+                };
             });
 
             return res.status(result.httpStatus).json(result.body);

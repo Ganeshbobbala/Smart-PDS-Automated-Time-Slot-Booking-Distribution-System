@@ -45,6 +45,14 @@ function verifyPassword(password, storedHash) {
     }
 }
 
+function isValidEmail(email) {
+    if (typeof email !== 'string') return false;
+    const trimmed = email.trim().toLowerCase();
+    if (!trimmed || trimmed.length > 254) return false;
+    if (trimmed.includes('..')) return false;
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed);
+}
+
 function timingSafeStringEqual(a, b) {
     if (typeof a !== 'string' || typeof b !== 'string') return false;
     const hashA = crypto.createHash('sha256').update(a).digest();
@@ -195,25 +203,45 @@ function createAccountStore(supabase) {
             email: acc.email,
             name: acc.name,
             role: acc.role,
-            password_hash: hashPassword(acc.password)
+            password_hash: hashPassword(acc.password),
+            isDemo: true
         });
+    }
+
+    function isMissingTableError(error) {
+        if (!error) return false;
+        const msg = String(error.message || '');
+        return error.code === '42P01'
+            || error.code === 'PGRST205'
+            || msg.includes('Could not find the table')
+            || msg.includes('does not exist');
+    }
+
+    function normalizeAccountRow(row, cleanEmail) {
+        if (!row) return null;
+        return {
+            ...row,
+            email: cleanEmail || String(row.email || '').replace(/^(admin|gov)::/i, '')
+        };
     }
 
     async function findAccount(email, role) {
         const normalized = String(email || '').trim().toLowerCase();
         if (!normalized) return null;
+        const scopedAlias = `${role}::${normalized}`;
 
         if (supabase) {
             try {
                 const { data, error } = await supabase
                     .from('AdminAccount')
                     .select('id, email, name, role, password_hash')
-                    .eq('email', normalized)
+                    .in('email', [normalized, scopedAlias])
                     .eq('role', role)
-                    .maybeSingle();
+                    .limit(2);
 
-                if (!error && data) {
-                    return data;
+                if (!error && Array.isArray(data) && data.length > 0) {
+                    const exact = data.find(r => r.email === normalized) || data[0];
+                    return normalizeAccountRow(exact, normalized);
                 }
             } catch (_) {
                 // Table may not exist yet; fall through to in-memory store
@@ -228,6 +256,48 @@ function createAccountStore(supabase) {
             return memoryAccounts.get('admin:admin@gmail.com') || null;
         }
         return null;
+    }
+
+    async function hasPersistedAccount(role) {
+        if (supabase) {
+            try {
+                const { data, error } = await supabase
+                    .from('AdminAccount')
+                    .select('email, role')
+                    .eq('role', role);
+
+                if (!error && Array.isArray(data)) {
+                    const realRows = data.filter(
+                        r => !/^test_.*@pds\.local$/i.test(String(r.email || '').replace(/^(admin|gov)::/i, ''))
+                    );
+                    if (realRows.length > 0) {
+                        return true;
+                    }
+                }
+            } catch (_) {
+                // Fall back to runtime memory check
+            }
+        }
+
+        for (const acc of memoryAccounts.values()) {
+            if (acc.role === role && !acc.isDemo) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    async function insertAccountRow(record) {
+        try {
+            const { error } = await supabase.from('AdminAccount').insert([record]);
+            if (!error) return { ok: true };
+            return { ok: false, error };
+        } catch (err) {
+            if (err && (err.code || err.message)) {
+                return { ok: false, error: err };
+            }
+            throw err;
+        }
     }
 
     async function createAccount({ email, name, role, password }) {
@@ -246,37 +316,101 @@ function createAccountStore(supabase) {
 
         if (supabase) {
             try {
-                const { error } = await supabase.from('AdminAccount').insert([record]);
-                if (error) {
-                    if (error.code === '23505') {
+                let res = await insertAccountRow(record);
+                if (!res.ok && res.error && res.error.code === '23505') {
+                    // Check if the duplicate came from the same role or legacy single-column email constraint
+                    const sameRoleExisting = await findAccount(normalized, role);
+                    if (sameRoleExisting) {
                         const dupErr = new Error('An account with this email already exists');
                         dupErr.status = 409;
                         throw dupErr;
                     }
-                    const msg = String(error.message || '');
-                    const missingTable = error.code === '42P01' || error.code === 'PGRST205' || msg.includes('Could not find the table') || msg.includes('does not exist');
-                    if (!missingTable && process.env.NODE_ENV === 'production') {
+                    res = await insertAccountRow({ ...record, email: `${role}::${normalized}` });
+                    if (!res.ok && res.error && res.error.code === '23505') {
+                        const dupErr = new Error('An account with this email already exists');
+                        dupErr.status = 409;
+                        throw dupErr;
+                    }
+                }
+
+                if (!res.ok && res.error) {
+                    const msg = String(res.error.message || '');
+                    const missingTable = isMissingTableError(res.error);
+                    if (!missingTable || process.env.NODE_ENV === 'production') {
                         console.error('❌ Failed to persist operator account in Supabase:', msg);
-                        const dbErr = new Error('Unable to persist operator account. Verify database permissions and SUPABASE_SERVICE_ROLE_KEY.');
+                        const dbErr = new Error('Unable to save operator account in database. Please try again.');
                         dbErr.status = 503;
                         throw dbErr;
                     }
                 }
             } catch (err) {
                 if (err.status === 409 || err.status === 503) throw err;
-                // Keep in-memory account if Supabase AdminAccount table is not provisioned yet
+                console.error('❌ Unexpected database error while creating operator account:', err && err.message);
+                const dbErr = new Error('Unable to reach database to save operator account.');
+                dbErr.status = 503;
+                throw dbErr;
             }
         }
 
-        memoryAccounts.set(`${role}:${normalized}`, record);
+        memoryAccounts.set(`${role}:${normalized}`, { ...record, isDemo: false });
         return { email: normalized, name: displayName, role };
     }
 
-    return { findAccount, createAccount };
+    async function updateAccountPassword({ email, role, newPassword }) {
+        const normalized = String(email || '').trim().toLowerCase();
+        const existing = await findAccount(normalized, role);
+        if (!existing) {
+            return null;
+        }
+
+        const newHash = hashPassword(newPassword);
+
+        if (supabase) {
+            try {
+                let query = supabase
+                    .from('AdminAccount')
+                    .update({ password_hash: newHash });
+
+                if (existing.id !== undefined && existing.id !== null) {
+                    query = query.eq('id', existing.id);
+                } else {
+                    query = query.in('email', [normalized, `${role}::${normalized}`]).eq('role', role);
+                }
+
+                const { error } = await query;
+                if (error) {
+                    const missingTable = isMissingTableError(error);
+                    if (!missingTable || process.env.NODE_ENV === 'production') {
+                        console.error('❌ Failed to update operator password in Supabase:', error.message);
+                        const dbErr = new Error('Unable to update password in database. Please try again.');
+                        dbErr.status = 503;
+                        throw dbErr;
+                    }
+                }
+            } catch (err) {
+                if (err.status === 503) throw err;
+                console.error('❌ Unexpected database error while updating password:', err && err.message);
+                const dbErr = new Error('Unable to reach database to update password.');
+                dbErr.status = 503;
+                throw dbErr;
+            }
+        }
+
+        memoryAccounts.set(`${role}:${normalized}`, {
+            ...existing,
+            email: normalized,
+            password_hash: newHash,
+            isDemo: false
+        });
+        return { email: normalized, name: existing.name, role };
+    }
+
+    return { findAccount, createAccount, hasPersistedAccount, updateAccountPassword };
 }
 
 module.exports = {
     getAuthSecret,
+    isValidEmail,
     hashPassword,
     verifyPassword,
     timingSafeStringEqual,

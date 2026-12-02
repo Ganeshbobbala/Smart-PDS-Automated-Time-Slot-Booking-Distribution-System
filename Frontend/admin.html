@@ -280,6 +280,9 @@
               data-i18n="manageStock">📦 Stock Management</button>
             <button id="pause-bookings-btn" class="btn btn-secondary" style="background: #475569;"
               data-i18n="pauseBookings">⏸️ Pause Bookings</button>
+            <button type="button" class="btn btn-secondary" onclick="updateToken(1)" style="background: #0ea5e9;">📢 Next Token</button>
+            <button type="button" class="btn btn-secondary" onclick="callPriorityToken()" style="background: #f59e0b; color: #0f172a;">🌟 Call Priority</button>
+            <button type="button" class="btn btn-secondary" onclick="adminExportPDF()" style="background: #0f766e;">📄 Export PDF</button>
           </div>
         </div>
 
@@ -383,16 +386,22 @@
   <div id="qr-scanner-modal"
     style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 999999; justify-content: center; align-items: center; flex-direction: column;">
     <div
-      style="background: white; padding: 2rem; border-radius: 12px; width: 90%; max-width: 500px; text-align: center;">
+      style="background: white; padding: 2rem; border-radius: 12px; width: 90%; max-width: 500px; max-height: 92vh; overflow-y: auto; text-align: center;">
       <h2 style="margin-bottom: 1rem; color: #1e293b;">Scan Customer QR Code</h2>
       <div id="qr-reader" style="width: 100%; margin-bottom: 1rem;"></div>
+      <div id="qr-file-reader-tmp" style="display: none;"></div>
+      <div id="qr-scan-status" style="display: none; margin-bottom: 0.75rem; padding: 8px 12px; border-radius: 8px; font-size: 0.9rem; font-weight: 600;"></div>
 
-      <div style="margin: 1rem 0; font-weight: bold; color: #64748b;">OR</div>
+      <input type="file" id="admin-qr-file-input" accept="image/*" style="display: none;" onchange="scanUploadedQrFile(this)">
+      <button type="button" class="btn" onclick="document.getElementById('admin-qr-file-input').click()"
+        style="width: 100%; background: #4f46e5; margin-bottom: 10px; border: none; color: white; font-size: 0.95rem;">🖼️ Upload Downloaded QR Image</button>
 
-      <input type="text" id="manual-booking-id" placeholder="Enter Booking ID manually"
+      <div style="margin: 0.75rem 0; font-weight: bold; color: #64748b;">OR</div>
+
+      <input type="text" id="manual-booking-id" placeholder="Enter Booking ID or 12-digit Card No."
         style="width: 100%; padding: 12px; margin-bottom: 1rem; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; text-align: center; font-size: 1rem;">
       <button class="btn" onclick="submitManualBookingId()"
-        style="width: 100%; background: #10b981; margin-bottom: 15px; border: none; font-size: 1rem;">Submit ID</button>
+        style="width: 100%; background: #10b981; margin-bottom: 15px; border: none; font-size: 1rem;">Verify Customer &amp; Slot</button>
 
       <button class="btn btn-secondary" onclick="closeAdminScanner()"
         style="width: 100%; background: #94a3b8; border: none; font-weight: bold; color: white; padding: 12px; font-size: 1rem;">🔙
@@ -403,15 +412,15 @@
   <!-- Spot Registration Modal (For Elderly) -->
   <div id="spot-registration-modal"
     style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); z-index: 1000000; justify-content: center; align-items: center;">
-    <div class="card glass-card"
-      style="max-width: 500px; width: 90%; padding: 2rem; position: relative; max-height: 90vh; overflow-y: auto;">
+    <div class="card"
+      style="max-width: 500px; width: 90%; padding: 2rem; position: relative; max-height: 90vh; overflow-y: auto; background: #1e293b; color: #f8fafc; border: 1px solid rgba(255,255,255,0.15);">
       <h2 style="text-align: center; margin-bottom: 2rem; color: var(--accent);">👴 Spot Registration (Elderly)</h2>
 
       <div id="spot-step-1">
         <div class="form-group">
-          <label>Enter Ration Card Number</label>
-          <input type="text" id="spot-ration-card" placeholder="12-digit ration card number"
-            style="width: 100%; padding: 12px; margin-bottom: 1rem; border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.05); color: white; border-radius: 8px;">
+          <label style="color: #e2e8f0;">Enter Ration Card Number</label>
+          <input type="text" id="spot-ration-card" inputmode="numeric" maxlength="12" placeholder="12-digit ration card number"
+            style="width: 100%; padding: 12px; margin-bottom: 1rem; border: 1px solid rgba(255,255,255,0.2); background: #0f172a; color: #f8fafc; border-radius: 8px;">
         </div>
 
         <div class="form-group">

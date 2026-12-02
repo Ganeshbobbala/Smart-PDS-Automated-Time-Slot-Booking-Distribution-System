@@ -227,15 +227,16 @@ async function runTests() {
     }
 
     // Admin login for privileged integration checks
+    let testAdminEmail = null;
     try {
-        const adminEmail = `test_admin_${Date.now()}@pds.local`;
+        testAdminEmail = `test_admin_${Date.now()}@pds.local`;
         await makeRequest({
             hostname: 'localhost',
             port: TEST_PORT,
             path: '/api/auth/admin/signup',
             method: 'POST',
             headers: { 'Content-Type': 'application/json' }
-        }, { email: adminEmail, password: 'TestAdminPassword123' });
+        }, { email: testAdminEmail, password: 'TestAdminPassword123' });
 
         const loginRes = await makeRequest({
             hostname: 'localhost',
@@ -243,7 +244,7 @@ async function runTests() {
             path: '/api/auth/admin/login',
             method: 'POST',
             headers: { 'Content-Type': 'application/json' }
-        }, { email: adminEmail, password: 'TestAdminPassword123' });
+        }, { email: testAdminEmail, password: 'TestAdminPassword123' });
         adminToken = loginRes.body && loginRes.body.token;
         assert(loginRes.statusCode === 200 && !!adminToken, "Admin Authentication: Operator login token issued");
     } catch (e) {
@@ -458,12 +459,18 @@ async function runTests() {
         assert(false, "Bulk Reminders API POST", e.message);
     }
 
-    // Clean up test booking and test user if created in live Supabase
+    // Clean up test booking, test user, and temporary test admin if created in live Supabase
     try {
+        const cleanupClient = process.env.SUPABASE_SERVICE_ROLE_KEY
+            ? createClient(supabaseUrl, process.env.SUPABASE_SERVICE_ROLE_KEY)
+            : supabase;
         if (createdBookingId) {
-            await supabase.from('Booking').delete().eq('id', createdBookingId);
+            await cleanupClient.from('Booking').delete().eq('id', createdBookingId);
         }
-        await supabase.from('User').delete().eq('rationCard', '987654321099');
+        await cleanupClient.from('User').delete().eq('rationCard', '987654321099');
+        if (testAdminEmail) {
+            await cleanupClient.from('AdminAccount').delete().eq('email', testAdminEmail);
+        }
     } catch (_) {}
 
     // -------------------------------------------------------------

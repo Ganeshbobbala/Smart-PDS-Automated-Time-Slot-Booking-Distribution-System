@@ -180,13 +180,22 @@
             position: relative;
             width: 100%;
             min-height: calc(100vh - 90px);
-            background: #0b1a30 url('images/pds-pure-landscape.jpg') center top / cover no-repeat;
+            background: #0b1a30 url('images/pds-pure-landscape.jpg?v=2') center top / cover no-repeat;
             display: flex;
             flex-direction: column;
             justify-content: space-between;
             align-items: center;
             padding: clamp(1rem, 2.5vw, 2.5rem) 1.5rem 1.5rem;
             overflow: hidden;
+        }
+
+        .sky-birds-canvas {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 2;
         }
 
         /* CENTER BRAND & ACTIONS */
@@ -653,7 +662,9 @@
 
     <!-- 3. HERO SCENIC STAGE WITH PRISTINE HD LANDSCAPE & VECTOR TYPOGRAPHY -->
     <main class="smart-hero-stage">
-        
+        <!-- REAL-TIME FLYING BIRDS LAYER -->
+        <canvas id="sky-birds-canvas" class="sky-birds-canvas" aria-hidden="true"></canvas>
+
         <!-- CENTER BRAND HERO & 3 CRISP BUTTONS -->
         <div class="hero-center-content">
             <h1 class="hero-welcome-heading">Welcome to</h1>
@@ -756,7 +767,7 @@
             <div class="msg bot">Hello! I am your Smart PDS AI assistant. How can I help you today?</div>
         </div>
         <div class="chatbot-input">
-            <input type="text" id="chat-input" placeholder="Ask a question..." aria-label="Type message" onkeydown="if(event.key==='Enter') sendChatMessage()">
+            <input type="text" id="chat-input" placeholder="Ask a question..." aria-label="Type message">
             <button onclick="sendChatMessage()">Send</button>
         </div>
     </div>
@@ -765,5 +776,6 @@
     <script src="config.js"></script>
     <script src="translations.js?v=clear_final_v6"></script>
     <script src="main.js?v=clear_final_v6"></script>
+    <script src="sky-birds.js?v=2"></script>
 </body>
 </html>

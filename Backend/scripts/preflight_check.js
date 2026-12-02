@@ -30,6 +30,7 @@ console.log('=====================================================');
 const requiredFiles = [
     'Backend/server.js',
     'Backend/auth.js',
+    'Backend/emailService.js',
     'Backend/smsService.js',
     'Backend/schema_setup.sql',
     'ml_api.py',

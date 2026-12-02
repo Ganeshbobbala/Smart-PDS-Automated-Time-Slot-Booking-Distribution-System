@@ -24,21 +24,63 @@
 
   <div class="container">
     <div class="card" style="max-width: 420px; margin: 50px auto;">
-      <h2 data-i18n="adminLoginTitle">Admin Login</h2>
+      <h2 id="admin-card-title" data-i18n="adminLoginTitle">Admin Login</h2>
+      <div id="admin-auth-status" style="display: none; color: #065f46; background: #d1fae5; padding: 10px 12px; border-radius: 8px; margin-bottom: 14px; font-size: 0.88rem; font-weight: 500;"></div>
+      <div id="admin-login-error" style="display: none; color: #b91c1c; background: #fee2e2; padding: 10px 12px; border-radius: 8px; margin-bottom: 14px; font-size: 0.88rem; font-weight: 500;"></div>
       <form id="admin-login-form">
         <div class="form-group">
-          <label for="admin-email" data-i18n="adminGmailId">Admin Gmail ID</label>
-          <input type="text" id="admin-email" placeholder="Enter admin Gmail ID" data-i18n="enterAdminGmail" required>
+          <label for="admin-email" data-i18n="adminEmailLabel">Admin Email</label>
+          <input type="email" id="admin-email" placeholder="Enter your admin email" data-i18n="enterAdminEmail" autocomplete="email" required>
         </div>
         <div class="form-group">
           <label for="admin-password" data-i18n="passwordLabel">Password</label>
-          <input type="password" id="admin-password" placeholder="Enter password" data-i18n="enterPassword" required>
+          <input type="password" id="admin-password" placeholder="Enter password" data-i18n="enterPassword" autocomplete="current-password" required>
         </div>
-        <button type="submit" class="btn" data-i18n="login">Login</button>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 8px; flex-wrap: wrap;">
+          <label style="display: flex; align-items: center; gap: 8px; font-size: 0.88rem; color: #475569; cursor: pointer; margin: 0;">
+            <input type="checkbox" id="admin-remember" checked style="width: auto; margin: 0;">
+            <span>Keep me signed in</span>
+          </label>
+          <a href="#" id="admin-forgot-toggle" style="color: #3498db; font-size: 0.88rem; text-decoration: underline;">Forgot Password?</a>
+        </div>
+        <button type="submit" id="admin-login-btn" class="btn" data-i18n="login">Login</button>
       </form>
-      <p style="margin-top: 10px; font-size: 0.9rem; text-align: center;">
+
+      <div id="admin-forgot-section" style="display: none;">
+        <div id="admin-forgot-info" style="display: none; color: #065f46; background: #d1fae5; padding: 10px 12px; border-radius: 8px; margin-bottom: 14px; font-size: 0.88rem; font-weight: 500;"></div>
+        <form id="admin-forgot-request-form">
+          <div class="form-group">
+            <label for="admin-forgot-email">Registered Admin Email</label>
+            <input type="email" id="admin-forgot-email" placeholder="Enter your registered admin email" autocomplete="email" required>
+          </div>
+          <button type="submit" id="admin-forgot-send-btn" class="btn">Send Verification Code</button>
+        </form>
+        <form id="admin-forgot-reset-form" style="display: none;">
+          <div class="form-group">
+            <label for="admin-forgot-otp">6-Digit Verification Code</label>
+            <input type="text" id="admin-forgot-otp" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="Enter 6-digit code" autocomplete="one-time-code" required>
+          </div>
+          <div class="form-group">
+            <label for="admin-forgot-new-password">New Password</label>
+            <input type="password" id="admin-forgot-new-password" placeholder="Min 6 characters" autocomplete="new-password" minlength="6" required>
+          </div>
+          <div class="form-group">
+            <label for="admin-forgot-confirm-password">Confirm New Password</label>
+            <input type="password" id="admin-forgot-confirm-password" placeholder="Confirm new password" autocomplete="new-password" minlength="6" required>
+          </div>
+          <button type="submit" id="admin-forgot-reset-btn" class="btn">Reset Password &amp; Login</button>
+          <p style="margin-top: 10px; font-size: 0.85rem; text-align: center;">
+            <a href="#" id="admin-forgot-resend" style="color: #3498db; text-decoration: underline;">Resend verification code</a>
+          </p>
+        </form>
+        <p style="margin-top: 12px; font-size: 0.9rem; text-align: center;">
+          <a href="#" id="admin-forgot-back" style="color: #3498db; text-decoration: underline;">← Back to Admin Login</a>
+        </p>
+      </div>
+
+      <p id="admin-signup-prompt" style="margin-top: 12px; font-size: 0.9rem; text-align: center;">
         <span data-i18n="dontHaveAccount">Don't have an account?</span>
-        <a href="admin-signup.html" style="color: #3498db; text-decoration: underline;" data-i18n="signUp">Sign up</a>
+        <a href="admin-signup.html" style="color: #3498db; text-decoration: underline;" data-i18n="signUp">One-Time Sign up</a>
       </p>
       <p style="margin-top: 10px; font-size: 0.9rem; text-align: center;">
         <a href="index.html" style="color: #3498db;" data-i18n="backToHome">← Back to Home</a>

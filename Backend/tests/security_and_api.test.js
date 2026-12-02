@@ -257,6 +257,7 @@ describe('API Security, Booking Integrity & Stock Concurrency', () => {
             password: 'AdminPassword123'
         });
         assert.equal(adminSignup.status, 201);
+        assert.ok(adminSignup.data.token); // Issues login token directly on one-time signup
 
         const adminLogin = await requestJson(port, 'POST', '/api/auth/admin/login', {
             email: 'ops@pds.in',
@@ -544,5 +545,514 @@ describe('API Security, Booking Integrity & Stock Concurrency', () => {
         });
         assert.equal(badJson.status, 400);
         assert.equal(badJson.data.error, 'Malformed JSON request body');
+    });
+});
+
+describe('One-Time Bootstrap Signup, Real Email Validation & Dual-Role Email Support', () => {
+    let server;
+    let port;
+    let mockDb;
+
+    before(async () => {
+        mockDb = createMockSupabase();
+        const instance = createApp({ supabase: mockDb });
+        server = instance.server;
+        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+        port = server.address().port;
+    });
+
+    after(async () => {
+        if (server) await new Promise(resolve => server.close(resolve));
+    });
+
+    it('rejects invalid email addresses on operator signup', async () => {
+        const bad1 = await requestJson(port, 'POST', '/api/auth/admin/signup', {
+            email: 'not-an-email',
+            password: 'Password123'
+        });
+        assert.equal(bad1.status, 400);
+
+        const bad2 = await requestJson(port, 'POST', '/api/auth/gov/signup', {
+            name: 'Officer',
+            email: 'bad@localhost',
+            password: 'Password123'
+        });
+        assert.equal(bad2.status, 400);
+    });
+
+    it('allows one-time first admin and gov signup in production without invite code, then locks subsequent signups', async () => {
+        const prevEnv = process.env.NODE_ENV;
+        const prevAdminCode = process.env.ADMIN_INVITE_CODE;
+        const prevGovCode = process.env.GOV_INVITE_CODE;
+        try {
+            process.env.NODE_ENV = 'production';
+            process.env.ADMIN_INVITE_CODE = 'secret-admin-code';
+            process.env.GOV_INVITE_CODE = 'secret-gov-code';
+
+            const beforeStatus = await requestJson(port, 'GET', '/api/auth/status');
+            assert.equal(beforeStatus.status, 200);
+            assert.equal(beforeStatus.data.admin.registered, false);
+            assert.equal(beforeStatus.data.admin.openSignup, true);
+            assert.equal(beforeStatus.data.admin.requiresInvite, false);
+            assert.equal(beforeStatus.data.gov.registered, false);
+            assert.equal(beforeStatus.data.gov.openSignup, true);
+
+            // First-time one-time signup succeeds without invite code
+            const firstAdmin = await requestJson(port, 'POST', '/api/auth/admin/signup', {
+                name: 'Primary Admin',
+                email: 'real.admin@gmail.com',
+                password: 'StrongPassword123'
+            });
+            assert.equal(firstAdmin.status, 201);
+            assert.ok(firstAdmin.data.token);
+            const firstAdminDecoded = verifyToken(firstAdmin.data.token);
+            assert.ok((firstAdminDecoded.exp - firstAdminDecoded.iat) >= 60 * 60 * 24 * 29);
+
+            const firstGov = await requestJson(port, 'POST', '/api/auth/gov/signup', {
+                name: 'State Nodal Officer',
+                email: 'officer@ap.gov.in',
+                password: 'GovStrongPassword123'
+            });
+            assert.equal(firstGov.status, 201);
+            assert.ok(firstGov.data.token);
+
+            // Status now reflects one-time signup complete and invite required for additional operators
+            const afterStatus = await requestJson(port, 'GET', '/api/auth/status');
+            assert.equal(afterStatus.status, 200);
+            assert.equal(afterStatus.data.admin.registered, true);
+            assert.equal(afterStatus.data.admin.openSignup, false);
+            assert.equal(afterStatus.data.admin.requiresInvite, true);
+            assert.equal(afterStatus.data.gov.registered, true);
+            assert.equal(afterStatus.data.gov.openSignup, false);
+            assert.equal(afterStatus.data.gov.requiresInvite, true);
+
+            // Second public signup without invite code is rejected
+            const secondAdminBlocked = await requestJson(port, 'POST', '/api/auth/admin/signup', {
+                email: 'second.admin@gmail.com',
+                password: 'StrongPassword123'
+            });
+            assert.equal(secondAdminBlocked.status, 403);
+
+            // Duplicate signup for already-registered email with valid invite returns 409
+            const dupAdmin = await requestJson(port, 'POST', '/api/auth/admin/signup', {
+                email: 'real.admin@gmail.com',
+                password: 'StrongPassword123',
+                inviteCode: 'secret-admin-code'
+            });
+            assert.equal(dupAdmin.status, 409);
+
+            // Same real email can register & log in for gov role independently
+            const sameEmailGov = await requestJson(port, 'POST', '/api/auth/gov/signup', {
+                name: 'Dual Role Official',
+                email: 'real.admin@gmail.com',
+                password: 'GovDualPassword123',
+                inviteCode: 'secret-gov-code'
+            });
+            assert.equal(sameEmailGov.status, 201);
+            assert.equal(sameEmailGov.data.user.email, 'real.admin@gmail.com');
+
+            const sameEmailGovLogin = await requestJson(port, 'POST', '/api/auth/gov/login', {
+                email: 'real.admin@gmail.com',
+                password: 'GovDualPassword123'
+            });
+            assert.equal(sameEmailGovLogin.status, 200);
+            assert.equal(sameEmailGovLogin.data.user.email, 'real.admin@gmail.com');
+            assert.equal(sameEmailGovLogin.data.user.role, 'gov');
+
+            const sameEmailAdminLogin = await requestJson(port, 'POST', '/api/auth/admin/login', {
+                email: 'real.admin@gmail.com',
+                password: 'StrongPassword123'
+            });
+            assert.equal(sameEmailAdminLogin.status, 200);
+            assert.equal(sameEmailAdminLogin.data.user.email, 'real.admin@gmail.com');
+            assert.equal(sameEmailAdminLogin.data.user.role, 'admin');
+        } finally {
+            process.env.NODE_ENV = prevEnv;
+            if (prevAdminCode === undefined) delete process.env.ADMIN_INVITE_CODE;
+            else process.env.ADMIN_INVITE_CODE = prevAdminCode;
+            if (prevGovCode === undefined) delete process.env.GOV_INVITE_CODE;
+            else process.env.GOV_INVITE_CODE = prevGovCode;
+        }
+    });
+});
+
+describe('Admin & Gov Forgot / Reset Password Flow', () => {
+    let server;
+    let port;
+    let mockDb;
+
+    before(async () => {
+        mockDb = createMockSupabase();
+        const instance = createApp({ supabase: mockDb });
+        server = instance.server;
+        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+        port = server.address().port;
+
+        await requestJson(port, 'POST', '/api/auth/admin/signup', {
+            name: 'Ops Admin',
+            email: 'ops.reset@gmail.com',
+            password: 'OldAdminPassword1'
+        });
+        await requestJson(port, 'POST', '/api/auth/gov/signup', {
+            name: 'Gov Officer',
+            email: 'ops.reset@gmail.com',
+            password: 'OldGovPassword1'
+        });
+    });
+
+    after(async () => {
+        if (server) await new Promise(resolve => server.close(resolve));
+    });
+
+    it('rejects forgot-password for unregistered emails', async () => {
+        const res = await requestJson(port, 'POST', '/api/auth/admin/forgot-password', {
+            email: 'missing@gmail.com'
+        });
+        assert.equal(res.status, 404);
+    });
+
+    it('resets admin password with 6-digit verification code and prevents token reuse', async () => {
+        const forgotRes = await requestJson(port, 'POST', '/api/auth/admin/forgot-password', {
+            email: 'ops.reset@gmail.com'
+        });
+        assert.equal(forgotRes.status, 200);
+        assert.ok(forgotRes.data.resetToken);
+        assert.match(String(forgotRes.data.devOtp), /^\d{6}$/);
+
+        // Wrong OTP fails
+        const wrongOtp = forgotRes.data.devOtp === '000000' ? '999999' : '000000';
+        const badReset = await requestJson(port, 'POST', '/api/auth/admin/reset-password', {
+            email: 'ops.reset@gmail.com',
+            otp: wrongOtp,
+            resetToken: forgotRes.data.resetToken,
+            newPassword: 'NewAdminPassword2'
+        });
+        assert.equal(badReset.status, 400);
+
+        // Valid OTP resets password and returns session token
+        const okReset = await requestJson(port, 'POST', '/api/auth/admin/reset-password', {
+            email: 'ops.reset@gmail.com',
+            otp: forgotRes.data.devOtp,
+            resetToken: forgotRes.data.resetToken,
+            newPassword: 'NewAdminPassword2'
+        });
+        assert.equal(okReset.status, 200);
+        assert.ok(okReset.data.token);
+
+        // Reusing same resetToken fails
+        const reuseReset = await requestJson(port, 'POST', '/api/auth/admin/reset-password', {
+            email: 'ops.reset@gmail.com',
+            otp: forgotRes.data.devOtp,
+            resetToken: forgotRes.data.resetToken,
+            newPassword: 'AnotherPassword3'
+        });
+        assert.equal(reuseReset.status, 400);
+
+        // Old password rejected, new password succeeds, and gov account password remains untouched
+        const oldLogin = await requestJson(port, 'POST', '/api/auth/admin/login', {
+            email: 'ops.reset@gmail.com',
+            password: 'OldAdminPassword1'
+        });
+        assert.equal(oldLogin.status, 401);
+
+        const newLogin = await requestJson(port, 'POST', '/api/auth/admin/login', {
+            email: 'ops.reset@gmail.com',
+            password: 'NewAdminPassword2'
+        });
+        assert.equal(newLogin.status, 200);
+
+        const govStillOld = await requestJson(port, 'POST', '/api/auth/gov/login', {
+            email: 'ops.reset@gmail.com',
+            password: 'OldGovPassword1'
+        });
+        assert.equal(govStillOld.status, 200);
+    });
+
+    it('invalidates resetToken after 5 wrong OTP attempts and supports gov password reset', async () => {
+        const govForgot = await requestJson(port, 'POST', '/api/auth/gov/forgot-password', {
+            email: 'ops.reset@gmail.com'
+        });
+        assert.equal(govForgot.status, 200);
+        const wrongOtp = govForgot.data.devOtp === '000000' ? '999999' : '000000';
+
+        for (let i = 0; i < 5; i++) {
+            const attempt = await requestJson(port, 'POST', '/api/auth/gov/reset-password', {
+                email: 'ops.reset@gmail.com',
+                otp: wrongOtp,
+                resetToken: govForgot.data.resetToken,
+                newPassword: 'NewGovPassword2'
+            });
+            assert.equal(attempt.status, 400);
+        }
+
+        // Even valid OTP is now rejected because token was locked after 5 failed attempts
+        const lockedAttempt = await requestJson(port, 'POST', '/api/auth/gov/reset-password', {
+            email: 'ops.reset@gmail.com',
+            otp: govForgot.data.devOtp,
+            resetToken: govForgot.data.resetToken,
+            newPassword: 'NewGovPassword2'
+        });
+        assert.equal(lockedAttempt.status, 400);
+
+        // Request fresh code and reset gov password cleanly
+        const freshForgot = await requestJson(port, 'POST', '/api/auth/gov/forgot-password', {
+            email: 'ops.reset@gmail.com'
+        });
+        assert.equal(freshForgot.status, 200);
+
+        const freshReset = await requestJson(port, 'POST', '/api/auth/gov/reset-password', {
+            email: 'ops.reset@gmail.com',
+            otp: freshForgot.data.devOtp,
+            resetToken: freshForgot.data.resetToken,
+            newPassword: 'NewGovPassword2'
+        });
+        assert.equal(freshReset.status, 200);
+
+        const govNewLogin = await requestJson(port, 'POST', '/api/auth/gov/login', {
+            email: 'ops.reset@gmail.com',
+            password: 'NewGovPassword2'
+        });
+        assert.equal(govNewLogin.status, 200);
+    });
+
+    it('requires email delivery configuration in production instead of leaking devOtp', async () => {
+        const prevEnv = process.env.NODE_ENV;
+        const prevResend = process.env.RESEND_API_KEY;
+        const prevSmtpUser = process.env.SMTP_USER;
+        const prevSmtpPass = process.env.SMTP_PASS;
+        try {
+            process.env.NODE_ENV = 'production';
+            delete process.env.RESEND_API_KEY;
+            delete process.env.SMTP_USER;
+            delete process.env.SMTP_PASS;
+
+            const prodForgot = await requestJson(port, 'POST', '/api/auth/admin/forgot-password', {
+                email: 'ops.reset@gmail.com'
+            });
+            assert.equal(prodForgot.status, 503);
+            assert.equal(prodForgot.data.devOtp, undefined);
+        } finally {
+            process.env.NODE_ENV = prevEnv;
+            if (prevResend === undefined) delete process.env.RESEND_API_KEY;
+            else process.env.RESEND_API_KEY = prevResend;
+            if (prevSmtpUser === undefined) delete process.env.SMTP_USER;
+            else process.env.SMTP_USER = prevSmtpUser;
+            if (prevSmtpPass === undefined) delete process.env.SMTP_PASS;
+            else process.env.SMTP_PASS = prevSmtpPass;
+        }
+    });
+});
+
+describe('Real-Time QR Scan, Customer Details Verification & Broadcast Flow', () => {
+    const WebSocket = require('ws');
+    let server;
+    let port;
+    let mockDb;
+    let adminToken;
+    let userToken;
+
+    function connectSocketIoClient(targetPort, token) {
+        return new Promise((resolve, reject) => {
+            const events = [];
+            const ws = new WebSocket(`ws://127.0.0.1:${targetPort}/socket.io/?EIO=4&transport=websocket`);
+            let settled = false;
+
+            const timer = setTimeout(() => {
+                if (!settled) {
+                    settled = true;
+                    reject(new Error('Socket.IO handshake timeout'));
+                }
+            }, 4000);
+
+            ws.on('message', (buf) => {
+                const msg = buf.toString();
+                if (msg === '2') {
+                    ws.send('3');
+                    return;
+                }
+                if (msg.startsWith('0')) {
+                    ws.send(`40${JSON.stringify({ token })}`);
+                    return;
+                }
+                if (msg.startsWith('40') && !settled) {
+                    settled = true;
+                    clearTimeout(timer);
+                    resolve({
+                        ws,
+                        events,
+                        waitForEvent(name, timeoutMs = 3000) {
+                            const existing = events.find(e => e.name === name);
+                            if (existing) return Promise.resolve(existing.payload);
+                            return new Promise((resEv, rejEv) => {
+                                const started = Date.now();
+                                const iv = setInterval(() => {
+                                    const found = events.find(e => e.name === name);
+                                    if (found) {
+                                        clearInterval(iv);
+                                        resEv(found.payload);
+                                    } else if (Date.now() - started > timeoutMs) {
+                                        clearInterval(iv);
+                                        rejEv(new Error(`Timed out waiting for event ${name}`));
+                                    }
+                                }, 15);
+                            });
+                        }
+                    });
+                    return;
+                }
+                if (msg.startsWith('42')) {
+                    try {
+                        const [name, payload] = JSON.parse(msg.slice(2));
+                        events.push({ name, payload });
+                    } catch (_) {}
+                }
+            });
+            ws.on('error', (err) => {
+                if (!settled) {
+                    settled = true;
+                    clearTimeout(timer);
+                    reject(err);
+                }
+            });
+        });
+    }
+
+    before(async () => {
+        mockDb = createMockSupabase();
+        const instance = createApp({ supabase: mockDb });
+        server = instance.server;
+        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+        port = server.address().port;
+
+        const adminSignup = await requestJson(port, 'POST', '/api/auth/admin/signup', {
+            name: 'QR Admin',
+            email: 'qr.admin@example.com',
+            password: 'AdminPassword1'
+        });
+        assert.equal(adminSignup.status, 201);
+        adminToken = adminSignup.data.token;
+
+        const userLogin = await requestJson(port, 'POST', '/api/login', {
+            rationCard: '231234567890'
+        });
+        assert.equal(userLogin.status, 200);
+        userToken = userLogin.data.token;
+    });
+
+    after(async () => {
+        if (server) await new Promise(resolve => server.close(resolve));
+    });
+
+    it('verifies downloaded Booking QR and Wallet QR with customer details and broadcasts collection in real time', async () => {
+        const customerSocket = await connectSocketIoClient(port, userToken);
+        const adminSocket = await connectSocketIoClient(port, adminToken);
+
+        try {
+            // 1. Customer books slot
+            const d = new Date();
+            d.setDate(d.getDate() + 1);
+            const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+            const createRes = await requestJson(port, 'POST', '/api/bookings', {
+                customerName: 'Ganesh',
+                phone: '9988776655',
+                rationCard: '231234567890',
+                date: dateStr,
+                time: '10–11 AM',
+                family_members: 4,
+                selectedItems: ['rice', 'oil']
+            }, userToken);
+            assert.equal(createRes.status, 201);
+            const createdBooking = createRes.data;
+
+            // Real-time new-booking arrives at admin socket
+            const adminNewBooking = await adminSocket.waitForEvent('new-booking');
+            assert.equal(String(adminNewBooking.id), String(createdBooking.id));
+
+            // 2. Non-admin customer cannot access admin QR verification endpoint
+            const forbiddenRes = await requestJson(port, 'POST', '/api/admin/verify-qr', {
+                id: String(createdBooking.id),
+                card: '231234567890'
+            }, userToken);
+            assert.equal(forbiddenRes.status, 403);
+
+            // 3. Admin scans downloaded Digital Pass QR payload -> sees full customer & booking details
+            const downloadedQrJson = JSON.stringify({
+                id: String(createdBooking.id),
+                card: '231234567890',
+                name: 'Ganesh',
+                cat: 'BPL (White)'
+            });
+            const verifyPassRes = await requestJson(port, 'POST', '/api/admin/verify-qr', {
+                code: downloadedQrJson
+            }, adminToken);
+            assert.equal(verifyPassRes.status, 200);
+            assert.equal(verifyPassRes.data.verified, true);
+            assert.equal(verifyPassRes.data.hashAuthentic, true);
+            assert.equal(verifyPassRes.data.canDistribute, true);
+            assert.equal(String(verifyPassRes.data.booking.id), String(createdBooking.id));
+            assert.equal(verifyPassRes.data.customer.name, 'Ganesh');
+            assert.equal(verifyPassRes.data.customer.rationCard, '231234567890');
+            assert.equal(verifyPassRes.data.customer.district, 'Vijayawada');
+            assert.equal(verifyPassRes.data.customer.family_members, 4);
+            assert.equal(verifyPassRes.data.customer.quota.rice, 20);
+
+            // 4. Admin scans Wallet Pass QR payload (rationCard only) -> resolves active booking & customer details
+            const walletQrJson = JSON.stringify({
+                rationCard: '231234567890',
+                name: 'Ganesh',
+                category: 'BPL (White)'
+            });
+            const verifyWalletRes = await requestJson(port, 'POST', '/api/admin/verify-qr', {
+                code: walletQrJson
+            }, adminToken);
+            assert.equal(verifyWalletRes.status, 200);
+            assert.equal(verifyWalletRes.data.canDistribute, true);
+            assert.equal(String(verifyWalletRes.data.booking.id), String(createdBooking.id));
+
+            // 5. Unknown QR code returns 404 cleanly
+            const missingRes = await requestJson(port, 'POST', '/api/admin/verify-qr', {
+                code: '999999999999'
+            }, adminToken);
+            assert.equal(missingRes.status, 404);
+
+            // 6. Admin confirms distribution -> Customer & Admin receive real-time status & stock updates
+            const releaseRes = await requestJson(port, 'POST', '/api/update-status', {
+                id: createdBooking.id,
+                status: 'collected',
+                family_members: 4,
+                items: ['rice', 'oil'],
+                items_taken: 'rice, oil',
+                collectorName: 'Srilatha',
+                hash: createdBooking.hash
+            }, adminToken);
+            assert.equal(releaseRes.status, 200);
+            assert.equal(releaseRes.data.booking.status, 'collected');
+            assert.equal(releaseRes.data.booking.collectorName, 'Srilatha');
+            assert.equal(releaseRes.data.stock.rice, 80);
+            assert.equal(releaseRes.data.stock.oil, 9);
+
+            const customerStatusEvent = await customerSocket.waitForEvent('status-changed');
+            assert.equal(String(customerStatusEvent.id), String(createdBooking.id));
+            assert.equal(customerStatusEvent.status, 'collected');
+            assert.equal(customerStatusEvent.collectorName, 'Srilatha');
+
+            const adminStockEvent = await adminSocket.waitForEvent('stock-update');
+            assert.equal(adminStockEvent.rice, 80);
+            assert.equal(adminStockEvent.oil, 9);
+
+            // 7. Scanning same QR again shows ALREADY COLLECTED and blocks duplicate release
+            const rescanRes = await requestJson(port, 'POST', '/api/admin/verify-qr', {
+                code: downloadedQrJson
+            }, adminToken);
+            assert.equal(rescanRes.status, 200);
+            assert.equal(rescanRes.data.verified, true);
+            assert.equal(rescanRes.data.canDistribute, false);
+            assert.match(rescanRes.data.statusReason, /COLLECTED/i);
+            assert.equal(rescanRes.data.customer.name, 'Ganesh');
+        } finally {
+            customerSocket.ws.close();
+            adminSocket.ws.close();
+        }
     });
 });

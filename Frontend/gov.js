@@ -62,7 +62,7 @@ document.addEventListener('DOMContentLoaded', () => {
   fetch(`${BACKEND_URL}/api/auth/me`, {
     headers: { 'Authorization': `Bearer ${token}` }
   }).then(res => {
-    if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
       localStorage.removeItem('govLoggedIn');
       localStorage.removeItem('govToken');
       localStorage.removeItem('govUser');

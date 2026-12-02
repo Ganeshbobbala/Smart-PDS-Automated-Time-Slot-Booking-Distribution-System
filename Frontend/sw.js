@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ration-v5';
+const CACHE_NAME = 'ration-v12';
 const ASSETS = [
     './',
     './index.html',
@@ -10,6 +10,7 @@ const ASSETS = [
     './tokens.html',
     './css/style.css',
     './main.js',
+    './sky-birds.js',
     './translations.js',
     './qrcode.min.js',
     './charts.js',
